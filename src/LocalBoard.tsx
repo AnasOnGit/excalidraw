@@ -3,6 +3,7 @@ import { Excalidraw, CaptureUpdateAction, useHandleLibrary } from "@excalidraw/e
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { guestLibrary, useWheelZoom } from "./Board";
+import { BoardsDrawer } from "./Drawer";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
 import { useTheme } from "./theme";
@@ -23,6 +24,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
   const [xapi, setXapi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [theme, setTheme] = useTheme();
   const [lang, setLang] = useLanguage();
+  const [browsing, setBrowsing] = useState(false);
   const [failed, setFailed] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const latest = useRef<Scene | null>(null); // changes not written yet
@@ -104,10 +106,11 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
         }}
         renderTopRightUI={() => signedIn ? null : <div className="board-bar"><a className="button" href="#login">Sign in to share</a></div>}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={signedIn ? () => setBrowsing(true) : undefined} />
       </Excalidraw>
       <HomeLink href={signedIn ? "#" : "#login"} label={signedIn ? "Home" : "Sign in to your boards"} />
       {presentation}
+      {browsing && <BoardsDrawer onClose={() => setBrowsing(false)} />}
     </div>
   );
 }

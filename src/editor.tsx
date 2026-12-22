@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { CommandPalette, MainMenu, languages, useI18n } from "@excalidraw/excalidraw";
+import { Icon } from "./Icon";
 
 // The editor's language, remembered in this browser. The rest of the app is in English.
 export function useLanguage() {
@@ -16,12 +17,13 @@ export function useLanguage() {
 const PRESENT_ICON = <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 3.5h15M4 3.5v9h12v-9M10 12.5V15m-3 2.5 3-2.5 3 2.5" /></svg>;
 
 // The editor's default menu plus the command palette and language picker, neither of which it shows by itself
-export function EditorMenu({ lang, onLang, onPresent }: { lang: string; onLang: (code: string) => void; onPresent: () => void }) {
+export function EditorMenu({ lang, onLang, onPresent, onBoards }: { lang: string; onLang: (code: string) => void; onPresent: () => void; onBoards?: () => void }) {
   const { t } = useI18n();
   const Item = MainMenu.DefaultItems;
   return (
     <>
       <MainMenu>
+        {onBoards && <><MainMenu.Item icon={<Icon name="boards" />} onSelect={onBoards}>Your boards</MainMenu.Item><MainMenu.Separator /></>}
         <Item.LoadScene />
         <Item.SaveToActiveFile />
         <Item.Export />
@@ -42,7 +44,8 @@ export function EditorMenu({ lang, onLang, onPresent }: { lang: string; onLang: 
         </MainMenu.ItemCustom>
         <Item.ChangeCanvasBackground />
       </MainMenu>
-      <CommandPalette customCommandPaletteItems={[{ label: "Present", category: "App", icon: PRESENT_ICON, keywords: ["slides", "presentation", "frames"], perform: onPresent }]} />
+      <CommandPalette customCommandPaletteItems={[{ label: "Present", category: "App", icon: PRESENT_ICON, keywords: ["slides", "presentation", "frames"], perform: onPresent },
+        ...(onBoards ? [{ label: "Your boards", category: "App", icon: <Icon name="boards" />, keywords: ["folders", "open", "switch"], perform: onBoards }] : [])]} />
     </>
   );
 }
