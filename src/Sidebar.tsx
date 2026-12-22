@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNod
 import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 import { Menu } from "./Menu";
+import { GhostSheets } from "./loading";
 import { Badges, FolderIcon, Preview, ago, previewOf, sortBoards, useBoards, type BoardItem, type Sort } from "./boards";
 import { setWorkspace } from "./workspaces";
 import { api as call } from "./api";
@@ -152,6 +153,7 @@ function Panel({ api, current, folder, onFolder, onSearch }: { api: ReturnType<t
         )}
         {!here && listed.length > 0 && (pinned.length > 0 || !!folders?.length) && <h3>Boards</h3>}
         <ul>
+          {api.loading && <GhostSheets />}
           {listed.map(row)}
           {!here && readLocal().length > 0 && (
             <li><a href="#local" aria-current={current ? undefined : "page"}><Preview load={async () => readLocal()} /><span className="row-text"><b>My drawing</b><small>Only in this browser</small></span></a></li>

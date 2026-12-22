@@ -5,6 +5,7 @@ import { Home, Scribble } from "./Home";
 import { LocalBoard } from "./LocalBoard";
 import { Workspace } from "./Sidebar";
 import { Trash } from "./Trash";
+import { Loading } from "./loading";
 import { api, type Me } from "./api";
 import { setWorkspace, type Team } from "./workspaces";
 import { sendDrafts, startOffline } from "./offline";
@@ -43,7 +44,7 @@ function App() {
   }, []);
   useEffect(() => { api("/api/me").then(setMe).catch(() => setAccount(null)); }, []);
 
-  if (me === undefined) return null;
+  if (me === undefined) return <Loading />;
   const rename = async (name: string) => setMe(await api("/api/me", { name }, "PATCH"));
   if (hash.share) return <Shared key={hash.share} token={hash.share} accountName={me?.name} onRename={me ? rename : undefined} />;
   if (hash.join) return <Join token={hash.join} me={me} onMe={setMe} />;
@@ -63,7 +64,7 @@ function Shared({ token, accountName, onRename }: { token: string; accountName?:
   useEffect(() => { api(`/api/share/${token}`).then(setShare, (e) => setError(e.message)); }, []);
 
   if (error) return <Welcome><h1>{error}</h1><p className="hint">Ask the person who sent it for a new link.</p></Welcome>;
-  if (!share) return null;
+  if (!share) return <Loading text="Opening board…" />;
   if (!share.edit || name) return <Board shareToken={token} view={!share.edit} username={name}
     onName={async (n) => { if (onRename) await onRename(n); else localStorage.guestName = n; setName(n); }} />;
   return (
@@ -87,7 +88,7 @@ function Join({ token, me, onMe }: { token: string; me: Me | null; onMe: (me: Me
   const [team, setTeam] = useState<Team | null>(null);
   const [error, setError] = useState("");
   useEffect(() => { api(`/api/invites/${token}`).then(setTeam, (e) => setError(e.message)); }, []);
-  if (!team) return error ? <Welcome><h1>{error}</h1><p className="hint">Ask the person who sent it for a new one.</p></Welcome> : null;
+  if (!team) return error ? <Welcome><h1>{error}</h1><p className="hint">Ask the person who sent it for a new one.</p></Welcome> : <Loading />;
   if (!me) return <Auth onDone={onMe} joining={team.name} />;
   return (
     <Welcome>

@@ -15,6 +15,7 @@ import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
 import { toggleBoards } from "./Sidebar";
 import { ShareDialog } from "./Share";
+import { Loading } from "./loading";
 import { useTheme } from "./theme";
 import { dropImage, getImage, putImage } from "./local";
 
@@ -76,6 +77,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
   const [newExpiry, setNewExpiry] = useState(0); // the owner changed when this link ends
   const [ended, setEnded] = useState("");
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [ready, setReady] = useState(false); // the drawing is on screen
   const [layersOpen, setLayersOpen] = useState(false);
   const [commentsRevision, setCommentsRevision] = useState(0);
   const [sharing, setSharing] = useState(false);
@@ -308,6 +310,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       if (!kept && !merged.size) xapi.setToast({ message: "This board hasn't been opened on this device before, so what's on it will show once you're online.", duration: 10_000 });
       xapi.updateScene({ elements: levels.show([...merged.values()]), captureUpdate: CaptureUpdateAction.NEVER });
       xapi.scrollToContent(undefined, { fitToContent: true });
+      setReady(true);
       syncFiles();
     };
     const keepScene = () => remember(infoUrl + "/scene", levels.all().filter((e) => !e.isDeleted));
@@ -355,6 +358,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
             first = false;
             if (!shown && !opened.current) xapi.scrollToContent(undefined, { fitToContent: true });
             opened.current = true;
+            setReady(true);
             if (!view) levels.tidy();
             const file = boardId && takePendingFile();
             if (file) await openFile(file);
@@ -470,6 +474,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
         <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save(info?.name)} onPicture={() => levels.picture(info?.name)} onBoards={boardId ? toggleBoards : undefined} onCursor={() => setStyling("cursor")} onFont={() => setStyling("font")} />
         {view && <PhoneOnly>{bar}</PhoneOnly>}
       </Excalidraw>
+      {!ready && <Loading text={info?.name ? `Opening “${info.name}”…` : "Opening board…"} />}
       {!boardId && <HomeLink href="#" label="Home" />}
       {presentation}
       {styling === "font" && <FontDialog onClose={() => setStyling("")} />}

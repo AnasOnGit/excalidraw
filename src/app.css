@@ -92,6 +92,15 @@ html:has(.wall) { scrollbar-gutter: stable; } /* cards keep their width when a s
 .sheet { display: block; aspect-ratio: 3 / 2; background: var(--paper); border-bottom: 1px solid var(--edge); border-radius: 11px 11px 0 0; overflow: hidden; }
 .sheet img { display: block; width: 100%; height: 100%; object-fit: contain; }
 :root:not([data-theme="light"]) .sheet img { filter: invert(93%) hue-rotate(180deg); } /* same as the editor's dark canvas */
+/* Loading (loading.tsx, and index.html for the drawing itself) */
+.editor > .loading { position: absolute; inset: 0; z-index: 3; pointer-events: none; color: var(--ink-soft); }
+.sheet .doodle { display: block; width: 45%; height: 100%; margin: auto; color: var(--line); }
+.sheets li.ghost-sheet { padding-bottom: 18px; border-color: var(--edge); }
+.ghost-sheet i { height: 12px; width: 55%; margin: 16px 16px 0; border-radius: 6px; background: var(--edge); }
+.ghost-sheet i:last-child { width: 35%; margin-top: 12px; }
+.side-list .ghost-sheet { display: flex; align-items: center; gap: 12px; padding: 6px 8px; }
+.side-list .ghost-sheet i { width: 40%; margin: 0; }
+.side-list .ghost-sheet i:last-child { display: none; }
 /* One line each for the name and the note, so every card is the same size */
 .sheet-row { display: flex; align-items: center; gap: 4px; padding: 8px 6px 0 16px; }
 .sheets .sheet-note { display: flex; align-items: center; gap: 8px; padding: 0 16px 14px; }

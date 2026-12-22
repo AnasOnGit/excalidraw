@@ -7,12 +7,28 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Excalidraw</title>
-    <style>html,body,#root{margin:0;height:100%}</style>
+    <style>
+      html,body,#root{margin:0;height:100%}
+      /* Loading (src/loading.tsx) */
+      html{background:#1a2733;color:#e6eef4}
+      html[data-theme=light]{background:#fff;color:#17324d}
+      .loading{display:grid;place-content:center;justify-items:center;gap:16px;height:100%;font-family:var(--font,system-ui);animation:appear .3s .2s backwards}
+      .loading p{margin:0}
+      .doodle path{fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1 2;animation:doodle 2.6s ease-in-out infinite backwards}
+      .doodle path:nth-child(2){animation-delay:.3s}
+      .doodle path:nth-child(3){animation-delay:.6s}
+      @keyframes doodle{0%{stroke-dashoffset:1.05}35%,70%{stroke-dashoffset:0}100%{stroke-dashoffset:-1.05}}
+      @keyframes appear{from{opacity:0}}
+      @media (prefers-reduced-motion:reduce){.doodle path{animation:none}}
+    </style>
     <meta name="theme-color" content="#0f1a24" />
     <script>try{if(localStorage.theme==="light")document.documentElement.dataset.theme="light"}catch{}</script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="loading" role="status">
+      <svg class="doodle" viewBox="0 0 220 80" width="180" aria-hidden="true"><path pathLength="1" d="M8 14c22-4 44-4 62-1 3 18 3 36 0 54-20 3-42 3-61 0-3-18-4-36-1-53"/><path pathLength="1" d="M82 41c18-5 36-4 54 0m-13-10c6 3 10 7 13 10-4 4-8 7-14 10"/><path pathLength="1" d="M182 10c19 0 31 13 31 31 0 17-14 30-32 29-18 0-31-13-31-30 0-18 14-31 33-30"/></svg>
+      <p>Loading…</p>
+    </div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

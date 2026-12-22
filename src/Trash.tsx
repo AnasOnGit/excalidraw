@@ -1,3 +1,4 @@
+import { GhostSheets } from "./loading";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { Dialog } from "./Dialog";
@@ -48,6 +49,7 @@ export function Trash() {
         {note && <p className="note" role="status"><span>Restored “{note.name}”{note.folder && ` to ${note.folder}`}</span><a href={"#board=" + note.id}>Open it</a></p>}
         {items && <p className="hint trash-hint">{items.length ? `Boards stay here for ${KEEP} days, then they're deleted for good. Their share links work again if you restore them.${mine.length < items.length ? " Only the person who made a board or a workspace owner can delete it sooner." : ""}` : `Trash is empty. Boards you delete stay here for ${KEEP} days.`}</p>}
         <ul className="sheets">
+          {!items && !error && <GhostSheets />}
           {items?.map((b) => (
             <li key={b.id}>
               {previewOf(b)}

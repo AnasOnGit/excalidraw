@@ -4,6 +4,7 @@ import { levelOf } from "./level";
 import { api, openBoard, setPendingFile } from "./api";
 import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
+import { Doodle } from "./loading";
 import { Menu } from "./Menu";
 import { ShareDialog } from "./Share";
 import { DeleteWorkspace, WorkspaceDialog, WorkspaceMenu, inWorkspace, setWorkspace, useWorkspace, type Team } from "./workspaces";
@@ -222,7 +223,7 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
   );
   const switcher = <WorkspaceMenu teams={teams} personal={personal} workspace={workspace} onSwitch={() => onFolder(null, "")} onOpen={(kind) => setOpen({ kind })} />;
   const byline = (b: BoardItem) => (team && !b.private ? `${b.mine ? "You" : b.author}, ` : "");
-  return { workspace, canAdd, manages, switcher, byline, boards, folders, load, change, rename, create, dragBoard, dropTarget, boardMenu, folderMenu, dialogs, messages, setOpen, setError };
+  return { workspace, canAdd, manages, switcher, byline, boards, folders, loading: !boards && !error, load, change, rename, create, dragBoard, dropTarget, boardMenu, folderMenu, dialogs, messages, setOpen, setError };
 }
 
 export function NameDialog({ title, label, initial, action, note, max, children, onSave, onClose }: {
@@ -321,6 +322,7 @@ function MoveDialog({ board, folders, everyone, places, onMove, onClose }: { boa
 export function Preview({ load, version }: { load: () => Promise<any[]>; version?: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [src, setSrc] = useState("");
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     const seen = new IntersectionObserver(async ([entry]) => {
       if (!entry.isIntersecting) return;
@@ -330,10 +332,10 @@ export function Preview({ load, version }: { load: () => Promise<any[]>; version
         if (!elements.length) return setSrc("");
         const svg = await exportToSvg({ elements, files: null, exportPadding: 24, appState: { exportBackground: false } });
         setSrc("data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML));
-      } catch { /* a blank sheet is fine */ }
+      } catch { /* a blank sheet is fine */ } finally { setLoading(false); }
     }, { rootMargin: "200px" });
     seen.observe(ref.current!);
     return () => seen.disconnect();
   }, [version]);
-  return <span ref={ref} className="sheet">{src && <img src={src} alt="" draggable={false} />}</span>;
+  return <span ref={ref} className="sheet">{src ? <img src={src} alt="" draggable={false} /> : loading && <Doodle />}</span>;
 }

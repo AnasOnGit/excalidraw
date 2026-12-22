@@ -7,6 +7,7 @@ import { Icon } from "./Icon";
 import { Menu } from "./Menu";
 import { Badges, FolderIcon, NameDialog, Preview, ago, countBoards, previewOf, sortBoards, useBoards } from "./boards";
 import { sendDrafts, useOnline } from "./offline";
+import { GhostSheets } from "./loading";
 import { useTheme } from "./theme";
 import { localAsFile, readLocal, removeLocal } from "./local";
 
@@ -16,7 +17,7 @@ type Open = "account" | "font" | "removeLocal" | "";
 const folderHref = (name: string) => (name ? "#folder=" + encodeURIComponent(name) : "#");
 
 export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => void; folder: string }) {
-  const { workspace, canAdd, manages, switcher, byline, boards, folders, load, create, rename, dragBoard, dropTarget, boardMenu, folderMenu, dialogs, messages, setOpen: openDialog, setError } =
+  const { workspace, canAdd, manages, switcher, byline, boards, folders, loading, load, create, rename, dragBoard, dropTarget, boardMenu, folderMenu, dialogs, messages, setOpen: openDialog, setError } =
     useBoards({ onFolder: (from, to) => { if (from === null || from === wanted) location.hash = folderHref(to); } });
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open>("");
@@ -79,6 +80,7 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
         )}
         {searching && !shown?.length && !shownFolders.length && !showLocal && <p className="hint">No boards or folders match “{query}”.</p>}
 
+        {loading && <p className="sr-only" role="status">Loading boards…</p>}
         <ul className="sheets">
           {!searching && canAdd && (
             <li className="new">
@@ -89,6 +91,7 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
               {!folder && <button className="new-folder" onClick={() => openDialog({ kind: "newFolder" })}><Icon name="addFolder" />New folder</button>}
             </li>
           )}
+          {loading && <GhostSheets />}
           {shownFolders.map((item) => {
             const { key: f, name } = item;
             const inside = boards?.filter((b) => b.folder === f) ?? [];
