@@ -17,7 +17,7 @@ export function useLanguage() {
 const PRESENT_ICON = <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 3.5h15M4 3.5v9h12v-9M10 12.5V15m-3 2.5 3-2.5 3 2.5" /></svg>;
 
 // The editor's default menu plus the command palette and language picker, neither of which it shows by itself
-export function EditorMenu({ lang, onLang, onPresent, onSave, onPicture, onBoards, onCursor }: { onSave: () => void; onPicture: () => void; lang: string; onLang: (code: string) => void; onPresent: () => void; onBoards?: () => void; onCursor?: () => void }) {
+export function EditorMenu({ lang, onLang, onPresent, onSave, onPicture, onBoards, onCursor, onFont }: { onFont: () => void; onSave: () => void; onPicture: () => void; lang: string; onLang: (code: string) => void; onPresent: () => void; onBoards?: () => void; onCursor?: () => void }) {
   const { t } = useI18n();
   const Item = MainMenu.DefaultItems;
   return (
@@ -37,6 +37,7 @@ export function EditorMenu({ lang, onLang, onPresent, onSave, onPicture, onBoard
         <MainMenu.Group title="Excalidraw links"><Item.Socials /></MainMenu.Group>
         <MainMenu.Separator />
         {onCursor && <MainMenu.Item icon={<Icon name="cursor" />} onSelect={onCursor}>Your cursor</MainMenu.Item>}
+        <MainMenu.Item icon={<Icon name="text" />} onSelect={onFont}>Font</MainMenu.Item>
         <Item.ToggleTheme />
         <MainMenu.ItemCustom>
           <select className="dropdown-select language" aria-label={t("buttons.selectLanguage")} value={lang} onChange={(e) => onLang(e.target.value)}>
