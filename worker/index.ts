@@ -5,6 +5,7 @@ const db = () => (env as any).DB as D1Database;
 const rooms = () => (exports as any).Room as DurableObjectNamespace<Room>;
 const now = () => Date.now();
 const DAY = 86_400_000;
+const AUTOSAVE = 30_000; // how often a board being edited is written to storage; the free plan allows 100k writes a day
 const MAX_IMAGE = 8_000_000; // data URL characters; Excalidraw itself caps images at 4 MB
 const MAX_LIBRARY = 1_900_000; // bytes; ponytail: one D1 row per user (2 MB limit), split per item if people hit it
 
@@ -31,19 +32,22 @@ async function checkPassword(password: string, stored: string) {
 const cookie = (token: string, maxAge: number) =>
   `sid=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
 
-async function startSession(userId: string, email: string) {
+const profile = (u: { email: string; name: string }) => ({ email: u.email, name: u.name || u.email.split("@")[0] });
+const cleanName = (v: unknown, max: number) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
+
+async function startSession(userId: string, email: string, name: string) {
   const token = randomHex();
   await db().prepare("INSERT INTO sessions VALUES (?, ?, ?)").bind(await sha256(token), userId, now() + 30 * DAY).run();
-  return json({ email }, 200, { "Set-Cookie": cookie(token, 30 * 86400) });
+  return json(profile({ email, name }), 200, { "Set-Cookie": cookie(token, 30 * 86400) });
 }
 
 async function currentUser(req: Request) {
   const token = req.headers.get("Cookie")?.match(/(?:^|;\s*)sid=([0-9a-f]{64})/)?.[1];
   if (!token) return null;
   return db()
-    .prepare("SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ?")
+    .prepare("SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ?")
     .bind(await sha256(token), now())
-    .first<{ id: string; email: string }>();
+    .first<{ id: string; email: string; name: string }>();
 }
 
 async function readCreds(req: Request) {
@@ -52,14 +56,15 @@ async function readCreds(req: Request) {
   const password = String(body.password ?? "");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) return { error: "Enter a valid email" };
   if (password.length < 8 || password.length > 200) return { error: "Password must be at least 8 characters" };
-  return { email, password };
+  return { email, password, name: cleanName(body.name, 40) };
 }
 
 // Forward a websocket to the board's room. Mode/expiry headers are always overwritten here, never taken from the client.
-function toRoom(req: Request, boardId: string, mode: "edit" | "view", expires = 0) {
+function toRoom(req: Request, boardId: string, mode: "edit" | "view", expires = 0, share = "") {
   const headers = new Headers(req.headers);
   headers.set("X-Mode", mode);
   headers.set("X-Expires", String(expires));
+  headers.set("X-Share", share);
   return rooms().getByName(boardId).fetch(new Request(req.url, { headers }));
 }
 
@@ -82,151 +87,197 @@ let schemaReady: Promise<unknown> | undefined;
 // ---------- routes ----------
 export default {
   async fetch(req: Request) {
-    await (schemaReady ??= setupSchema(db()).catch((e) => { schemaReady = undefined; throw e; }));
-    const url = new URL(req.url);
-    const path = url.pathname;
-    const method = req.method;
-    let m: RegExpMatchArray | null;
-
-    // Guest websocket: anyone with a valid, unexpired share token, no account needed
-    if ((m = path.match(/^\/ws\/share\/([0-9a-f]{64})$/))) {
-      const share = await findShare(m[1]);
-      if (!share) return err(404, "Link expired or not found");
-      return toRoom(req, share.board_id, share.edit ? "edit" : "view", share.expires);
-    }
-
-    const user = await currentUser(req);
-
-    // Edit websocket: any signed-in user with the board link
-    if ((m = path.match(/^\/ws\/board\/([\w-]{36})$/))) {
-      if (req.headers.get("Origin") !== url.origin) return err(403, "Bad origin");
-      if (!user) return err(401, "Sign in first");
-      if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ?").bind(m[1]).first())) return err(404, "Board not found");
-      return toRoom(req, m[1], "edit");
-    }
-
-    if (path === "/api/signup" && method === "POST") {
-      const c = await readCreds(req);
-      if ("error" in c) return err(400, c.error!);
-      const salt = randomHex(16);
-      const id = crypto.randomUUID();
-      try {
-        await db().prepare("INSERT INTO users VALUES (?, ?, ?, ?)").bind(id, c.email, `${salt}:${await pbkdf2(c.password, salt)}`, now()).run();
-      } catch {
-        return err(409, "That email is already registered");
-      }
-      return startSession(id, c.email);
-    }
-
-    if (path === "/api/login" && method === "POST") {
-      const c = await readCreds(req);
-      if ("error" in c) return err(400, c.error!);
-      const row = await db().prepare("SELECT id, pw FROM users WHERE email = ?").bind(c.email).first<any>();
-      if (!row || !(await checkPassword(c.password, row.pw))) return err(401, "Wrong email or password");
-      return startSession(row.id, c.email);
-    }
-
-    if (path === "/api/logout" && method === "POST") {
-      const token = req.headers.get("Cookie")?.match(/(?:^|;\s*)sid=([0-9a-f]{64})/)?.[1];
-      if (token) await db().prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
-      return json({}, 200, { "Set-Cookie": cookie("", 0) });
-    }
-
-    // Public: what a share link points at
-    if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})$/)) && method === "GET") {
-      const s = await db()
-        .prepare("SELECT b.name, s.expires, s.edit FROM shares s JOIN boards b ON b.id = s.board_id WHERE s.token = ? AND s.expires > ?")
-        .bind(m[1], now())
-        .first();
-      return s ? json(s) : err(404, "This link has expired or doesn't exist");
-    }
-
-    // Public: images on a shared board
-    if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})\/files\/([\w-]{1,64})$/)) && (method === "GET" || method === "PUT")) {
-      const s = await findShare(m[1]);
-      if (method === "PUT") return s?.edit ? saveImage(req, s.board_id, m[2]) : err(403, "This link can't edit");
-      const dataURL = s && (await rooms().getByName(s.board_id).getFile(m[2]));
-      return dataURL ? json({ dataURL }) : err(404, "Image not found");
-    }
-
-    if (!path.startsWith("/api/")) return err(404, "Not found");
-    if (!user) return err(401, "Sign in first");
-
-    if (path === "/api/me") return json({ email: user.email });
-
-    if (path === "/api/library" && method === "GET") {
-      const row = await db().prepare("SELECT items FROM libraries WHERE user_id = ?").bind(user.id).first<{ items: string }>();
-      return json({ libraryItems: row ? JSON.parse(row.items) : [] });
-    }
-
-    if (path === "/api/library" && method === "PUT") {
-      const body = (await req.json().catch(() => ({}))) as any;
-      if (!Array.isArray(body.libraryItems)) return err(400, "Invalid library");
-      const items = JSON.stringify(body.libraryItems);
-      if (new TextEncoder().encode(items).length > MAX_LIBRARY) return err(413, "Your library is too big to save (2 MB max)");
-      await db().prepare("INSERT INTO libraries VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET items = excluded.items").bind(user.id, items).run();
-      return json({});
-    }
-
-    if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/files\/([\w-]{1,64})$/)) && (method === "GET" || method === "PUT")) {
-      if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ?").bind(m[1]).first())) return err(404, "Board not found");
-      if (method === "PUT") return saveImage(req, m[1], m[2]);
-      const dataURL = await rooms().getByName(m[1]).getFile(m[2]);
-      return dataURL ? json({ dataURL }) : err(404, "Image not found");
-    }
-
-    if (path === "/api/boards" && method === "GET") {
-      const { results } = await db().prepare("SELECT id, name, created FROM boards WHERE owner_id = ? ORDER BY created DESC").bind(user.id).all();
-      return json(results);
-    }
-
-    if (path === "/api/boards" && method === "POST") {
-      const body = (await req.json().catch(() => ({}))) as any;
-      const name = String(body.name ?? "").trim().slice(0, 100) || "Untitled";
-      const id = crypto.randomUUID();
-      await db().prepare("INSERT INTO boards VALUES (?, ?, ?, ?)").bind(id, user.id, name, now()).run();
-      return json({ id, name });
-    }
-
-    if ((m = path.match(/^\/api\/boards\/([\w-]{36})$/))) {
-      const board = await db().prepare("SELECT id, name, owner_id FROM boards WHERE id = ?").bind(m[1]).first<any>();
-      if (!board) return err(404, "Board not found");
-      if (method === "GET") return json({ id: board.id, name: board.name, owner: board.owner_id === user.id });
-      if (method === "DELETE") {
-        if (board.owner_id !== user.id) return err(403, "Only the owner can delete this board");
-        await db().batch([
-          db().prepare("DELETE FROM shares WHERE board_id = ?").bind(board.id),
-          db().prepare("DELETE FROM boards WHERE id = ?").bind(board.id),
-        ]);
-        await rooms().getByName(board.id).wipe();
-        return json({});
-      }
-    }
-
-    if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/share$/)) && method === "POST") {
-      if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ?").bind(m[1]).first())) return err(404, "Board not found");
-      const body = (await req.json().catch(() => ({}))) as any;
-      const hours = Number(body.hours);
-      if (!(hours > 0 && hours <= 24 * 365)) return err(400, "Pick a duration up to one year");
-      const token = randomHex();
-      const expires = now() + hours * 3_600_000;
-      await db().prepare("INSERT INTO shares (token, board_id, expires, edit) VALUES (?, ?, ?, ?)").bind(token, m[1], expires, body.edit === true ? 1 : 0).run();
-      return json({ token, expires });
-    }
-
-    return err(404, "Not found");
+    const res = await route(req);
+    // Refusing an upload without reading it can break the connection, so the sender never sees why. Read and discard it.
+    if (req.body && !req.bodyUsed) await req.body.pipeTo(new WritableStream()).catch(() => {});
+    return res;
   },
 };
 
+async function route(req: Request): Promise<Response> {
+  await (schemaReady ??= setupSchema(db()).catch((e) => { schemaReady = undefined; throw e; }));
+  const url = new URL(req.url);
+  const path = url.pathname;
+  const method = req.method;
+  let m: RegExpMatchArray | null;
+
+  // Guest websocket: anyone with a valid, unexpired share token, no account needed
+  if ((m = path.match(/^\/ws\/share\/([0-9a-f]{64})$/))) {
+    const share = await findShare(m[1]);
+    if (!share) return err(404, "Link expired or not found");
+    return toRoom(req, share.board_id, share.edit ? "edit" : "view", share.expires, m[1]);
+  }
+
+  const user = await currentUser(req);
+
+  // Edit websocket: any signed-in user with the board link
+  if ((m = path.match(/^\/ws\/board\/([\w-]{36})$/))) {
+    if (req.headers.get("Origin") !== url.origin) return err(403, "Bad origin");
+    if (!user) return err(401, "Sign in first");
+    if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ?").bind(m[1]).first())) return err(404, "Board not found");
+    return toRoom(req, m[1], "edit");
+  }
+
+  if (path === "/api/signup" && method === "POST") {
+    const c = await readCreds(req);
+    if ("error" in c) return err(400, c.error!);
+    const salt = randomHex(16);
+    const id = crypto.randomUUID();
+    try {
+      await db().prepare("INSERT INTO users (id, email, pw, created, name) VALUES (?, ?, ?, ?, ?)").bind(id, c.email, `${salt}:${await pbkdf2(c.password, salt)}`, now(), c.name).run();
+    } catch {
+      return err(409, "That email is already registered");
+    }
+    return startSession(id, c.email, c.name);
+  }
+
+  if (path === "/api/login" && method === "POST") {
+    const c = await readCreds(req);
+    if ("error" in c) return err(400, c.error!);
+    const row = await db().prepare("SELECT id, pw, name FROM users WHERE email = ?").bind(c.email).first<any>();
+    if (!row || !(await checkPassword(c.password, row.pw))) return err(401, "Wrong email or password");
+    return startSession(row.id, c.email, row.name);
+  }
+
+  if (path === "/api/logout" && method === "POST") {
+    const token = req.headers.get("Cookie")?.match(/(?:^|;\s*)sid=([0-9a-f]{64})/)?.[1];
+    if (token) await db().prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+    return json({}, 200, { "Set-Cookie": cookie("", 0) });
+  }
+
+  // Public: what a share link points at
+  if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})$/)) && method === "GET") {
+    const s = await db()
+      .prepare("SELECT b.name, s.expires, s.edit FROM shares s JOIN boards b ON b.id = s.board_id WHERE s.token = ? AND s.expires > ?")
+      .bind(m[1], now())
+      .first();
+    return s ? json(s) : err(404, "This link has expired or doesn't exist");
+  }
+
+  // Public: images on a shared board
+  if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})\/files\/([\w-]{1,64})$/)) && (method === "GET" || method === "PUT")) {
+    const s = await findShare(m[1]);
+    if (method === "PUT") return s?.edit ? saveImage(req, s.board_id, m[2]) : err(403, "This link can't edit");
+    const dataURL = s && (await rooms().getByName(s.board_id).getFile(m[2]));
+    return dataURL ? json({ dataURL }) : err(404, "Image not found");
+  }
+
+  if (!path.startsWith("/api/")) return err(404, "Not found");
+  if (!user) return err(401, "Sign in first");
+
+  if (path === "/api/me" && method === "GET") return json(profile(user));
+
+  if (path === "/api/me" && method === "PATCH") {
+    const name = cleanName(((await req.json().catch(() => ({}))) as any).name, 40);
+    if (!name) return err(400, "Enter a name");
+    await db().prepare("UPDATE users SET name = ? WHERE id = ?").bind(name, user.id).run();
+    return json(profile({ ...user, name }));
+  }
+
+  if (path === "/api/library" && method === "GET") {
+    const row = await db().prepare("SELECT items FROM libraries WHERE user_id = ?").bind(user.id).first<{ items: string }>();
+    return json({ libraryItems: row ? JSON.parse(row.items) : [] });
+  }
+
+  if (path === "/api/library" && method === "PUT") {
+    const body = (await req.json().catch(() => ({}))) as any;
+    if (!Array.isArray(body.libraryItems)) return err(400, "Invalid library");
+    const items = JSON.stringify(body.libraryItems);
+    if (new TextEncoder().encode(items).length > MAX_LIBRARY) return err(413, "Your library is too big to save (2 MB max)");
+    await db().prepare("INSERT INTO libraries VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET items = excluded.items").bind(user.id, items).run();
+    return json({});
+  }
+
+  if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/files\/([\w-]{1,64})$/)) && (method === "GET" || method === "PUT")) {
+    if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ?").bind(m[1]).first())) return err(404, "Board not found");
+    if (method === "PUT") return saveImage(req, m[1], m[2]);
+    const dataURL = await rooms().getByName(m[1]).getFile(m[2]);
+    return dataURL ? json({ dataURL }) : err(404, "Image not found");
+  }
+
+  if (path === "/api/boards" && method === "GET") {
+    const { results } = await db().prepare("SELECT id, name, created FROM boards WHERE owner_id = ? ORDER BY created DESC").bind(user.id).all();
+    return json(results);
+  }
+
+  if (path === "/api/boards" && method === "POST") {
+    const body = (await req.json().catch(() => ({}))) as any;
+    const name = cleanName(body.name, 100) || "Untitled";
+    const id = crypto.randomUUID();
+    await db().prepare("INSERT INTO boards VALUES (?, ?, ?, ?)").bind(id, user.id, name, now()).run();
+    return json({ id, name });
+  }
+
+  if ((m = path.match(/^\/api\/boards\/([\w-]{36})$/))) {
+    const board = await db().prepare("SELECT id, name, owner_id FROM boards WHERE id = ?").bind(m[1]).first<any>();
+    if (!board) return err(404, "Board not found");
+    if (method === "GET") return json({ id: board.id, name: board.name, owner: board.owner_id === user.id });
+    if (method === "PATCH") {
+      if (board.owner_id !== user.id) return err(403, "Only the owner can rename this board");
+      const name = cleanName(((await req.json().catch(() => ({}))) as any).name, 100);
+      if (!name) return err(400, "Enter a name");
+      await db().prepare("UPDATE boards SET name = ? WHERE id = ?").bind(name, board.id).run();
+      return json({ id: board.id, name });
+    }
+    if (method === "DELETE") {
+      if (board.owner_id !== user.id) return err(403, "Only the owner can delete this board");
+      await db().batch([
+        db().prepare("DELETE FROM shares WHERE board_id = ?").bind(board.id),
+        db().prepare("DELETE FROM boards WHERE id = ?").bind(board.id),
+      ]);
+      await rooms().getByName(board.id).wipe();
+      return json({});
+    }
+  }
+
+  if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/share$/)) && method === "POST") {
+    if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ?").bind(m[1]).first())) return err(404, "Board not found");
+    const body = (await req.json().catch(() => ({}))) as any;
+    const hours = Number(body.hours);
+    if (!(hours > 0 && hours <= 24 * 365)) return err(400, "Pick a duration up to one year");
+    const token = randomHex();
+    const expires = now() + hours * 3_600_000;
+    await db().prepare("INSERT INTO shares (token, board_id, expires, edit) VALUES (?, ?, ?, ?)").bind(token, m[1], expires, body.edit === true ? 1 : 0).run();
+    return json({ token, expires });
+  }
+
+  // The drawing itself, for previews
+  if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/scene$/)) && method === "GET") {
+    if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ?").bind(m[1]).first())) return err(404, "Board not found");
+    return new Response(await rooms().getByName(m[1]).scene(), { headers: { "Content-Type": "application/json" } });
+  }
+
+  // Active share links: the owner can see and cancel them
+  if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/shares(?:\/([0-9a-f]{64}))?$/))) {
+    const [, boardId, token] = m;
+    if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ? AND owner_id = ?").bind(boardId, user.id).first()))
+      return err(403, "Only the owner can manage share links");
+    if (method === "GET" && !token) {
+      const { results } = await db().prepare("SELECT token, expires, edit FROM shares WHERE board_id = ? AND expires > ? ORDER BY expires").bind(boardId, now()).all();
+      return json(results);
+    }
+    if (method === "DELETE" && token) {
+      await db().prepare("DELETE FROM shares WHERE token = ? AND board_id = ?").bind(token, boardId).run();
+      await rooms().getByName(boardId).kick(token);
+      return json({});
+    }
+  }
+
+  return err(404, "Not found");
+}
+
 // ---------- one Durable Object per board: holds the scene, relays edits and cursors ----------
 type El = { id: string; version: number; versionNonce: number };
-type Conn = { id: string; view: boolean; expires: number };
+type Conn = { id: string; view: boolean; expires: number; share: string; ended?: boolean };
 
 const isEl = (e: any): e is El =>
   e && typeof e.id === "string" && typeof e.version === "number" && typeof e.versionNonce === "number";
 
 export class Room extends DurableObject {
   els = new Map<string, El>();
+  boot = crypto.randomUUID(); // changes when the room restarts and loses its unsaved edits; connections survive that
+  unsaved = new Set<string>(); // element ids changed since the last save
+  timer?: ReturnType<typeof setTimeout>; // a pending timer also keeps the room in memory until it has saved
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
@@ -238,16 +289,20 @@ export class Room extends DurableObject {
   async fetch(req: Request) {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    const conn: Conn = { id: crypto.randomUUID(), view: req.headers.get("X-Mode") !== "edit", expires: Number(req.headers.get("X-Expires")) || 0 };
+    const conn: Conn = { id: crypto.randomUUID(), view: req.headers.get("X-Mode") !== "edit", expires: Number(req.headers.get("X-Expires")) || 0, share: req.headers.get("X-Share") ?? "" };
     server.serializeAttachment(conn);
-    server.send(JSON.stringify({ type: "elements", elements: [...this.els.values()] }));
+    this.sendScene(server);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  sendScene(ws: WebSocket) {
+    ws.send(JSON.stringify({ type: "elements", elements: [...this.els.values()], full: true, boot: this.boot, saved: !this.unsaved.size }));
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const conn: Conn = ws.deserializeAttachment();
-    if (conn.view) return; // viewers can't edit or show cursors
-    if (conn.expires && conn.expires < now()) return ws.close(4001, "Link expired");
+    if (conn.view || conn.ended) return; // viewers can't edit or show cursors
+    if (conn.expires && conn.expires < now()) return this.end(ws, 4001, "This link has expired.");
     let msg: any;
     try { msg = JSON.parse(raw as string); } catch { return; }
 
@@ -257,18 +312,48 @@ export class Room extends DurableObject {
         const cur = this.els.get(e.id);
         return !cur || e.version > cur.version || (e.version === cur.version && e.versionNonce < cur.versionNonce);
       }) as El[];
-      if (!accepted.length) return;
-      for (const e of accepted) this.els.set(e.id, e);
-      for (let i = 0; i < accepted.length; i += 128) // storage.put takes max 128 keys per call
-        await this.ctx.storage.put(Object.fromEntries(accepted.slice(i, i + 128).map((e) => ["e:" + e.id, e])));
+      if (!accepted.length) {
+        if (!this.unsaved.size) ws.send(JSON.stringify({ type: "saved", boot: this.boot }));
+        return;
+      }
+      for (const e of accepted) { this.els.set(e.id, e); this.unsaved.add(e.id); }
+      this.timer ??= setTimeout(() => this.save(), AUTOSAVE);
       this.broadcast(ws, { type: "elements", elements: accepted });
+    } else if (msg.type === "scene") {
+      this.sendScene(ws);
+    } else if (msg.type === "save") {
+      await this.save();
     } else if (msg.type === "pointer") {
       this.broadcast(ws, { type: "pointer", id: conn.id, pointer: msg.pointer, button: msg.button, username: String(msg.username).slice(0, 60) });
     }
   }
 
-  webSocketClose(ws: WebSocket) {
+  async webSocketClose(ws: WebSocket) {
     this.broadcast(ws, { type: "leave", id: ws.deserializeAttachment().id });
+    if (this.unsaved.size) await this.save();
+  }
+
+  // Edits are relayed live but written in batches: every AUTOSAVE, when someone leaves, or when someone clicks Save.
+  // If the room restarts before that, editors see a new boot id, fetch the scene again and send back what it lost.
+  async save() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    const ids = [...this.unsaved];
+    this.unsaved.clear();
+    try {
+      for (let i = 0; i < ids.length; i += 128) // storage.put takes max 128 keys per call
+        await this.ctx.storage.put(Object.fromEntries(ids.slice(i, i + 128).map((id) => ["e:" + id, this.els.get(id)])));
+      if (!this.unsaved.size) this.broadcast(null, { type: "saved", boot: this.boot });
+    } catch (e) {
+      console.error("save failed", e);
+      for (const id of ids) if (this.els.has(id)) this.unsaved.add(id);
+      this.timer ??= setTimeout(() => this.save(), AUTOSAVE);
+      this.broadcast(null, { type: "savefailed" });
+    }
+  }
+
+  scene() {
+    return JSON.stringify([...this.els.values()].filter((e: any) => !e.isDeleted));
   }
 
   // Images never change once stored. Split up because a stored value can be 2 MB at most.
@@ -284,11 +369,29 @@ export class Room extends DurableObject {
     return [...(await this.ctx.storage.list<string>({ prefix: `f:${id}:` })).values()].join("");
   }
 
+  // Called when a share link is cancelled
+  async kick(share: string) {
+    for (const s of this.ctx.getWebSockets())
+      if ((s.deserializeAttachment() as Conn).share === share) this.end(s, 4003, "This link was cancelled.");
+  }
+
+  // Closing can take several seconds to reach the browser, so block the connection and tell it first
+  end(s: WebSocket, code: number, reason: string) {
+    s.serializeAttachment({ ...s.deserializeAttachment(), ended: true });
+    try {
+      s.send(JSON.stringify({ type: "ended", reason }));
+      s.close(code, reason);
+    } catch {}
+  }
+
   // Called when the board is deleted
   async wipe() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.unsaved.clear();
     await this.ctx.storage.deleteAll();
     this.els.clear();
-    for (const s of this.ctx.getWebSockets()) s.close(4004, "Board deleted");
+    for (const s of this.ctx.getWebSockets()) this.end(s, 4004, "This board was deleted.");
   }
 
   broadcast(from: WebSocket | null, msg: object) {
@@ -297,7 +400,8 @@ export class Room extends DurableObject {
       if (s === from) continue;
       const c: Conn = s.deserializeAttachment();
       // ponytail: expired guests are kicked on the next edit, not on a timer; add an alarm if that matters
-      if (c.expires && c.expires < now()) { s.close(4001, "Link expired"); continue; }
+      if (c.ended) continue;
+      if (c.expires && c.expires < now()) { this.end(s, 4001, "This link has expired."); continue; }
       try { s.send(data); } catch {}
     }
   }

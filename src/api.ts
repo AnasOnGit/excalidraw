@@ -1,7 +1,7 @@
 export const api = async (path: string, body?: unknown, method = body ? "POST" : "GET"): Promise<any> => {
   const res = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
   const data: any = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Something went wrong");
+  if (!res.ok) throw Object.assign(new Error(data.error || "Something went wrong"), { status: res.status });
   return data;
 };
 
@@ -9,3 +9,5 @@ export const api = async (path: string, body?: unknown, method = body ? "POST" :
 export let pendingFile: File | null = null;
 export const takePendingFile = () => { const f = pendingFile; pendingFile = null; return f; };
 export const setPendingFile = (f: File | null) => { pendingFile = f; };
+
+export type Me = { email: string; name: string };

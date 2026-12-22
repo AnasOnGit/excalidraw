@@ -10,8 +10,9 @@ CREATE TABLE IF NOT EXISTS libraries (user_id TEXT PRIMARY KEY, items TEXT NOT N
 
 export async function setupSchema(db: D1Database) {
   await db.exec(SCHEMA.trim());
-  // Added after the first release, so existing databases need it too
-  await db.exec("ALTER TABLE shares ADD COLUMN edit INTEGER NOT NULL DEFAULT 0").catch((e) => {
-    if (!/duplicate column/i.test(String(e))) throw e;
-  });
+  // Added after the first release, so existing databases need them too
+  for (const column of ["shares ADD COLUMN edit INTEGER NOT NULL DEFAULT 0", "users ADD COLUMN name TEXT NOT NULL DEFAULT ''"])
+    await db.exec("ALTER TABLE " + column).catch((e) => {
+      if (!/duplicate column/i.test(String(e))) throw e;
+    });
 }
