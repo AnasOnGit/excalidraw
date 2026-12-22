@@ -1,14 +1,23 @@
-/* Excalidraw's own handwriting, used for board names so they match what's drawn on them */
+/* Excalidraw's own handwriting, used for all text. It has one weight, so faux bold is turned off and size and colour set the hierarchy */
 @font-face {
   font-family: "Board Hand"; font-display: swap;
   src: url("../node_modules/@excalidraw/excalidraw/dist/prod/fonts/Excalifont/Excalifont-Regular-a88b72a24fb54c9f94e3b5fdaa7481c9.woff2") format("woff2");
 }
 
 :root {
+  --font: "Board Hand", Assistant, system-ui, sans-serif;
+  --wall: #0f1a24; --sheet: #1a2733; --ink: #e6eef4; --ink-soft: #a3b5c3; --line: #3d5163;
+  --highlight: #ffe04a; --on-highlight: #17324d; --mark: #7a6500; --stop: #ff9d93; --primary-hover: #fff;
+  --paper: #121212; --edge: #2c3d4c; --shadow: #000a; --field: var(--wall); --field-line: #5f7588;
+  color-scheme: dark; background: var(--sheet); color: var(--ink);
+  font: 400 16px/1.5 var(--font); font-synthesis: style;
+}
+
+[data-theme="light"] {
   --wall: #e3eaed; --sheet: #fff; --ink: #17324d; --ink-soft: #526a7d; --line: #b9c8d0;
-  --highlight: #ffe04a; --stop: #b3261e;
-  color-scheme: light; background: var(--sheet); color: var(--ink);
-  font: 400 16px/1.5 Assistant, system-ui, sans-serif;
+  --mark: var(--highlight); --stop: #b3261e; --primary-hover: #0d2236;
+  --paper: #fff; --edge: #a9bac4; --shadow: #17324d59; --field: #fff; --field-line: #7f95a3;
+  color-scheme: light;
 }
 
 /* Scoped with :where so none of this reaches the drawing editor's own controls */
@@ -23,16 +32,16 @@
 }
 :where(.wall, .welcome, dialog, .board-bar) :where(button, .button) {
   display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 42px; padding: 0 16px;
-  font: 600 16px/1 Assistant, system-ui, sans-serif; color: var(--ink); white-space: nowrap; text-decoration: none;
+  font: 600 16px/1 var(--font); color: var(--ink); white-space: nowrap; text-decoration: none;
   background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
 }
 :where(.wall, .welcome, dialog, .board-bar) :where(button, .button):hover { border-color: var(--ink); }
 :where(.wall, .welcome, dialog, .board-bar) :where(button):disabled { cursor: default; color: var(--ink-soft); border-color: var(--line); }
-:where(.wall, .welcome, dialog, .board-bar) .primary { background: var(--ink); border-color: var(--ink); color: #fff; }
-:where(.wall, .welcome, dialog, .board-bar) .primary:hover { background: #0d2236; }
-.wall .actions .primary { background: var(--highlight); border-color: var(--highlight); color: var(--ink); }
+:where(.wall, .welcome, dialog, .board-bar) .primary { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+:where(.wall, .welcome, dialog, .board-bar) .primary:hover { background: var(--primary-hover); }
+.wall .actions .primary { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
 .wall .actions .primary:hover { border-color: var(--ink); background: var(--highlight); }
-dialog .destructive { background: var(--stop); border-color: var(--stop); color: #fff; }
+dialog .destructive { background: var(--stop); border-color: var(--stop); color: var(--sheet); }
 :where(.wall, .welcome, dialog) .link {
   min-height: 0; padding: 2px 0; border: 0; background: none; font-size: inherit; text-decoration: underline; text-underline-offset: 3px;
 }
@@ -52,16 +61,17 @@ dialog .destructive { background: var(--stop); border-color: var(--stop); color:
 .topbar input { width: min(280px, 40vw); }
 .wall .account { padding: 0 14px 0 6px; gap: 10px; background: none; border-color: transparent; }
 .account-name { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
-.avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: #fff; }
+.avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: var(--sheet); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 24px 0 36px; }
 .actions .hint { margin-left: 6px; }
 .wall .error { margin-bottom: 24px; }
 .sheets { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 40px 32px; }
 .sheets a { display: block; color: inherit; text-decoration: none; border-radius: 2px; }
-.sheet { display: block; aspect-ratio: 4 / 3; background: var(--sheet); border-radius: 2px; box-shadow: 0 1px 0 #a9bac4, 0 10px 16px -12px #17324d59; overflow: hidden; }
+.sheet { display: block; aspect-ratio: 4 / 3; background: var(--paper); border-radius: 2px; box-shadow: 0 1px 0 var(--edge), 0 10px 16px -12px var(--shadow); overflow: hidden; }
 .sheet img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.sheet-name { display: inline; font: 400 21px/1.35 "Board Hand", Assistant, sans-serif; overflow-wrap: anywhere;
-  background: linear-gradient(var(--highlight), var(--highlight)) no-repeat 0 85% / 0 45%; transition: background-size .18s ease-out; }
+:root:not([data-theme="light"]) .sheet img { filter: invert(93%) hue-rotate(180deg); } /* same as the editor's dark canvas */
+.sheet-name { display: inline; font: 400 21px/1.35 var(--font); overflow-wrap: anywhere;
+  background: linear-gradient(var(--mark), var(--mark)) no-repeat 0 85% / 0 45%; transition: background-size .18s ease-out; }
 .sheets .sheet { margin-bottom: 14px; }
 .sheets a:hover .sheet-name, .sheets a:focus-visible .sheet-name { background-size: 100% 45%; }
 .sheet-meta { display: flex; gap: 14px; align-items: baseline; margin-top: 4px; font-size: 15px; color: var(--ink-soft); }
@@ -78,9 +88,27 @@ dialog .destructive { background: var(--stop); border-color: var(--stop); color:
 /* Sign in, join a board */
 .welcome { min-height: 100%; display: grid; grid-template-columns: minmax(340px, 5fr) 7fr; }
 .welcome section { align-self: center; justify-self: center; box-sizing: border-box; width: min(400px, 100%); padding: 40px 28px; display: grid; gap: 24px; justify-items: start; }
-.welcome form { display: grid; gap: 18px; width: 100%; }
-.welcome form .primary { margin-top: 4px; }
-.no-account { display: grid; gap: 8px; width: 100%; padding-top: 24px; border-top: 1px solid var(--line); }
+.welcome .panel { align-self: stretch; width: min(432px, 100%); grid-template-rows: auto 1fr auto; justify-items: stretch; padding: 32px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.brand img { width: 32px; height: 32px; }
+.panel-body { align-self: center; display: grid; gap: 28px; padding-block: 16px; }
+.panel h1 { font: 400 34px/1.2 var(--font); letter-spacing: 0; overflow-wrap: anywhere; }
+.intro { display: grid; gap: 8px; }
+.panel form { display: grid; gap: 20px; }
+.field { display: grid; gap: 6px; }
+.panel input { width: 100%; box-sizing: border-box; height: 50px; padding: 0 14px; background: var(--field); border-color: var(--field-line); border-radius: 8px; }
+.panel input:hover { border-color: var(--ink-soft); }
+.panel input:focus-visible { border-color: var(--ink); outline: 3px solid var(--highlight); outline-offset: 0; }
+.panel input:-webkit-autofill { box-shadow: inset 0 0 0 50px var(--field); -webkit-text-fill-color: var(--ink); }
+.password { position: relative; }
+.password input { padding-right: 72px; }
+.password .link { position: absolute; inset: 0 0 0 auto; padding: 0 14px; font-size: 15px; color: var(--ink-soft); text-decoration: none; }
+.password .link:hover { color: var(--ink); }
+.panel form .primary { height: 50px; margin-top: 4px; border-radius: 8px; background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
+.panel form .primary:hover { background: var(--highlight); border-color: var(--ink); }
+.panel form .primary:disabled { opacity: .6; }
+.panel footer { color: var(--ink-soft); font-size: 15px; }
+.panel footer a { display: inline-block; color: var(--ink); font-weight: 600; text-underline-offset: 3px; }
 .welcome aside { background: var(--wall); display: grid; place-items: center; padding: 40px; }
 .welcome aside .scribble { width: min(640px, 100%); }
 .scribble .strokes path { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: draw .7s ease-out backwards; }
@@ -90,14 +118,14 @@ dialog .destructive { background: var(--stop); border-color: var(--stop); color:
 .scribble .strokes path:nth-child(5) { animation-delay: 1s; }
 .scribble .strokes path:nth-child(6) { animation-delay: 1.3s; }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.cursor text { font: 400 17px "Board Hand", sans-serif; fill: var(--ink); }
+.cursor text { font: 400 17px var(--font); fill: var(--ink); }
 .cursor path { stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
 .cursor.one path { fill: var(--highlight); }
 .cursor.two path { fill: #ff8f6b; }
 
 /* Dialogs */
-dialog { width: min(480px, calc(100vw - 32px)); box-sizing: border-box; max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 10px; color: var(--ink); background: var(--sheet); box-shadow: 0 24px 60px -20px #17324d99; font: 400 16px/1.5 Assistant, system-ui, sans-serif; }
-dialog::backdrop { background: #17324d73; }
+dialog { width: min(480px, calc(100vw - 32px)); box-sizing: border-box; max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 10px; color: var(--ink); background: var(--sheet); box-shadow: 0 24px 60px -20px var(--shadow); font: 400 16px/1.5 var(--font); }
+dialog::backdrop { background: #0a141dA6; }
 .dialog-body { display: grid; gap: 20px; padding: 24px; }
 .dialog-body > header { display: flex; justify-content: space-between; align-items: center; }
 .dialog-body form, .dialog-body section { display: grid; gap: 12px; min-width: 0; }
@@ -114,13 +142,16 @@ dialog .row input { flex: 1; }
 .links li button:not(.link) { min-height: 34px; padding: 0 12px; }
 
 /* On the board */
+.excalidraw.excalidraw { --ui-font: var(--font); }
 .board-bar { display: flex; gap: 8px; }
 .board-bar button, .board-bar .button { min-height: 36px; padding: 0 12px; font-size: 14px; }
 .board-bar a.button { color: var(--ink); }
+/* Narrow windows: no room beside the toolbar */
+@media (max-width: 1100px) { .excalidraw:not(.excalidraw--mobile) .board-bar { position: fixed; top: 100px; right: 16px; } }
 /* Phones: the toolbar fills the top row, so the bar sits under it */
 .excalidraw--mobile .board-bar { position: fixed; top: 72px; left: 16px; }
 .board-bar .save { min-width: 72px; }
-.board-bar .save.unsaved { background: var(--highlight); border-color: var(--highlight); }
+.board-bar .save.unsaved { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
 .board-bar .save.failed { border-color: var(--stop); color: var(--stop); }
 .banner { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 3; max-width: 46vw; text-align: center;
   background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; font-size: 14px; }

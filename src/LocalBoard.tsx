@@ -3,10 +3,11 @@ import { Excalidraw, CaptureUpdateAction, useHandleLibrary } from "@excalidraw/e
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { guestLibrary, useWheelZoom } from "./Board";
+import { useTheme } from "./theme";
 import { LOCAL, localImages, putImage, readLocal } from "./local";
 
 type Scene = { elements: readonly any[]; appState: AppState; files: BinaryFiles };
-const VIEW_KEYS = /^(scrollX|scrollY|zoom|theme|viewBackgroundColor|gridModeEnabled|currentItem.*)$/;
+const VIEW_KEYS = /^(scrollX|scrollY|zoom|viewBackgroundColor|gridModeEnabled|currentItem.*)$/;
 
 const load = async () => {
   const elements = readLocal();
@@ -17,6 +18,7 @@ const load = async () => {
 // Drawing without an account: nothing is sent to the server
 export function LocalBoard({ signedIn }: { signedIn: boolean }) {
   const [xapi, setXapi] = useState<ExcalidrawImperativeAPI | null>(null);
+  const [theme, setTheme] = useTheme();
   const [failed, setFailed] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const latest = useRef<Scene | null>(null); // changes not written yet
@@ -83,8 +85,11 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
       <Excalidraw
         excalidrawAPI={setXapi}
         autoFocus
+        theme={theme}
+        UIOptions={{ canvasActions: { toggleTheme: true } }}
         initialData={load}
         onChange={(elements, appState, files) => {
+          setTheme(appState.theme);
           latest.current = { elements, appState, files };
           timer.current ??= setTimeout(write, 300);
         }}

@@ -64,14 +64,24 @@ function Shared({ token, accountName }: { token: string; accountName?: string })
   );
 }
 
-function Welcome({ children }: { children: ReactNode }) {
-  return <main className="welcome"><section>{children}</section><aside><Scribble /></aside></main>;
+function Welcome({ children, foot }: { children: ReactNode; foot?: ReactNode }) {
+  return (
+    <main className="welcome">
+      <section className="panel">
+        <div className="brand"><img src="/favicon.svg" alt="" />Excalidraw</div>
+        <div className="panel-body">{children}</div>
+        <footer>{foot}</footer>
+      </section>
+      <aside><Scribble /></aside>
+    </main>
+  );
 }
 
 function Auth({ onDone }: { onDone: (me: Me) => void }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState(false);
   const signup = mode === "signup";
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -80,24 +90,29 @@ function Auth({ onDone }: { onDone: (me: Me) => void }) {
     catch (x: any) { setError(x.message); setBusy(false); }
   };
   return (
-    <Welcome>
-      <h1>{signup ? "Create your account" : "Sign in to your boards"}</h1>
+    <Welcome foot={<>Just want to sketch? <a href="#local">Draw without an account</a></>}>
+      <div className="intro">
+        <h1>{signup ? "Create your account" : "Sign in to your boards"}</h1>
+        <p className="hint">
+          {signup ? "Already have an account? " : "New here? "}
+          <button className="link" onClick={() => { setMode(signup ? "login" : "signup"); setError(""); }}>{signup ? "Sign in" : "Create an account"}</button>
+        </p>
+      </div>
       <form onSubmit={submit}>
         {signup && <label>Your name<input name="name" required maxLength={40} autoComplete="name" /></label>}
         <label>Email<input name="email" type="email" required autoComplete="email" /></label>
-        <label>Password<input name="password" type="password" required minLength={8} autoComplete={signup ? "new-password" : "current-password"} />
-          {signup && <small className="hint">At least 8 characters</small>}</label>
+        <div className="field">
+          <label htmlFor="password">Password</label>
+          <div className="password">
+            <input id="password" name="password" type={shown ? "text" : "password"} required minLength={8}
+              autoComplete={signup ? "new-password" : "current-password"} aria-describedby={signup ? "password-hint" : undefined} />
+            <button type="button" className="link" onClick={() => setShown(!shown)} aria-label={shown ? "Hide password" : "Show password"}>{shown ? "Hide" : "Show"}</button>
+          </div>
+          {signup && <small className="hint" id="password-hint">At least 8 characters</small>}
+        </div>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{signup ? "Create account" : "Sign in"}</button>
       </form>
-      <p className="hint">
-        {signup ? "Already have an account? " : "New here? "}
-        <button className="link" onClick={() => { setMode(signup ? "login" : "signup"); setError(""); }}>{signup ? "Sign in" : "Create an account"}</button>
-      </p>
-      <div className="no-account">
-        <a className="button" href="#local">Draw without an account</a>
-        <p className="hint">Your drawing stays in this browser. Sign in later to share it.</p>
-      </div>
     </Welcome>
   );
 }

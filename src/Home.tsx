@@ -197,7 +197,7 @@ export function Scribble() {
         <path pathLength="1" d="M146 196c42-4 92-3 132 1 2 20 1 42-1 60-44 4-90 3-131-1-2-20-2-40 0-60" />
         <path pathLength="1" d="M66 96c26-3 60-2 90 0M66 120c20-2 40-2 62 0" />
       </g>
-      <g className="cursor one"><path d="M176 164l5 21 6-8 10-2z" /><text x="200" y="190">Anas</text></g>
+      <g className="cursor one"><path d="M176 164l5 21 6-8 10-2z" /><text x="200" y="190">A</text></g>
       <g className="cursor two"><path d="M352 168l5 21 6-8 10-2z" /><text x="376" y="194">Nas</text></g>
     </svg>
   );
