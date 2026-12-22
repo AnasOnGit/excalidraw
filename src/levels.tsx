@@ -143,7 +143,7 @@ export class Levels {
   };
   enter = (block: El, from?: View) => {
     const contents = this.contents(block), f = this.fit(block, contents);
-    this.go(insideOf(block)!, goIn(f, from ?? { x: f.cx, y: f.cy, zoom: (contents.length ? 0.8 : 1) / f.full })); // with a bit of what is around it
+    this.go(insideOf(block)!, goIn(f, from ?? { x: f.cx, y: f.cy, zoom: 1 / f.full }));
   };
   /** Back to the drawing around this one, at the same spot when zooming, else with its block in the middle */
   leave = (from?: View) => {
@@ -190,8 +190,8 @@ export class Levels {
       const contents = canHold(block) ? this.contents(block) : [];
       if (!contents.length) continue;
       const f = this.fit(block, contents), size = v.zoom * f.full;
-      const slack = 0.15 / v.zoom; // the middle of the screen may be just beside a flat block
-      if ((size >= 1 || (v.zoom >= 29.9 && size > 0.3)) && Math.abs(v.x - f.cx) < f.w / 2 + slack * s.width && Math.abs(v.y - f.cy) < f.h / 2 + slack * s.height) return this.enter(block, v);
+      const slack = 0.25 / v.zoom; // the middle of the screen may be just beside a flat block
+      if ((size >= 0.75 || (v.zoom >= 29.9 && size > 0.3)) && Math.abs(v.x - f.cx) < f.w / 2 + slack * s.width && Math.abs(v.y - f.cy) < f.h / 2 + slack * s.height) return this.enter(block, v);
     }
   };
 
@@ -239,6 +239,15 @@ export function useLevels(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObje
     const fingers = new Set<number>();
     const settle = () => { if (direction && !pinching && fingers.size < 2 && Date.now() - byHand < 400) { const d = direction; direction = 0; levels.check(d); last = xapi.getAppState().zoom.value; } };
     const move = () => { levels.check(0); last = xapi.getAppState().zoom.value; };
+    // The engine stops the browser from zooming the page only over its canvas. Elsewhere that would push the toolbars off the screen, so zoom the drawing.
+    const zoom = (e: WheelEvent) => {
+      const at = e.target as HTMLElement;
+      if (!(e.ctrlKey || e.metaKey) || at instanceof HTMLCanvasElement) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (el.contains(at) && !at.closest("dialog, .Modal")) el.querySelector("canvas.interactive")?.dispatchEvent(new WheelEvent("wheel", e));
+    };
+    addEventListener("wheel", zoom, { capture: true, passive: false });
     const hand = (e: Event) => { if (e.type === "wheel") wheeled = Date.now(); if (!(e instanceof KeyboardEvent) || /^[-+=_]$/.test(e.key)) byHand = Date.now(); };
     const down = (e: PointerEvent) => { pressed = true; panned = false; if (e.pointerType === "touch") fingers.add(e.pointerId); };
     const up = (e: PointerEvent) => { pressed = false; if (panned) setTimeout(move); panned = false; const two = fingers.size > 1; fingers.delete(e.pointerId); if (two) { byHand = Date.now(); setTimeout(settle); } };
@@ -258,7 +267,7 @@ export function useLevels(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObje
       }),
       xapi.onChange(() => levels.unpack()),
     ];
-    return () => { stop.forEach((f) => f()); for (const [type, fn] of on) removeEventListener(type, fn, { capture: true }); };
+    return () => { removeEventListener("wheel", zoom, { capture: true }); stop.forEach((f) => f()); for (const [type, fn] of on) removeEventListener(type, fn, { capture: true }); };
   }, [xapi]);
   return levels;
 }
@@ -287,12 +296,16 @@ export function Inside({ levels, xapi, view, name }: { levels: Levels; xapi: Exc
   const path = levels.level ? levels.path() : [];
   const around = look.around ? levels.around() : undefined;
   let nearby = null;
-  if (around?.elements.length && screen.width) {
-    const f = levels.fit(around.block, [...byId.values()]), scale = screen.zoom / f.scale, [l, t] = boundsOf(around.elements);
+  const f = around && levels.fit(around.block, [...byId.values()]);
+  // Only shown when looking for it: on the way out, or with the middle of the screen beside the block
+  const beside = f ? Math.max(Math.abs(screen.width / 2 - at(f.mx, f.my).left) - (f.w / f.scale) * screen.zoom / 2, Math.abs(screen.height / 2 - at(f.mx, f.my).top) - (f.h / f.scale) * screen.zoom / 2) / screen.width : 0;
+  const shown = f ? Math.min(1, Math.max((0.72 - (screen.zoom / f.scale) * f.full) / 0.12, (beside - 0.05) / 0.1)) : 0;
+  if (f && around.elements.length && screen.width && shown > 0) {
+    const scale = screen.zoom / f.scale, [l, t] = boundsOf(around.elements);
     const place = (x: number, y: number) => at(f.mx + (x - f.cx) / f.scale, f.my + (y - f.cy) / f.scale);
     const hole = place(f.cx - f.w / 2, f.cy - f.h / 2), w = f.w * scale, h = f.h * scale;
     nearby = (
-      <div className="around" style={{ clipPath: `path(evenodd, "M0 0H${screen.width}V${screen.height}H0ZM${hole.left} ${hole.top}h${w}v${h}h${-w}Z")` }}>
+      <div className="around" style={{ opacity: shown / 2, clipPath: `path(evenodd, "M0 0H${screen.width}V${screen.height}H0ZM${hole.left} ${hole.top}h${w}v${h}h${-w}Z")` }}>
         <div style={{ position: "absolute", ...place(l, t) }}><Contents key={levels.level + look.around + look.theme + look.files} elements={around.elements} files={xapi.getFiles()} dark={look.theme === "dark"} scale={scale} /></div>
       </div>
     );
