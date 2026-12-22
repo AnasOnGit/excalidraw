@@ -39,8 +39,6 @@
 :where(.wall, .welcome, dialog, .board-bar) :where(button):disabled { cursor: default; color: var(--ink-soft); border-color: var(--line); }
 :where(.wall, .welcome, dialog, .board-bar) .primary { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
 :where(.wall, .welcome, dialog, .board-bar) .primary:hover { background: var(--primary-hover); }
-.wall .topbar .primary { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
-.wall .topbar .primary:hover { border-color: var(--ink); background: var(--highlight); }
 dialog .destructive { background: var(--stop); border-color: var(--stop); color: var(--sheet); }
 :where(.wall, .welcome, dialog) .link {
   min-height: 0; padding: 2px 0; border: 0; background: none; font-size: inherit; text-decoration: underline; text-underline-offset: 3px;
@@ -57,6 +55,7 @@ dialog .destructive { background: var(--stop); border-color: var(--stop); color:
 .wall { min-height: 100%; box-sizing: border-box; background: var(--wall); padding: 28px clamp(20px, 5vw, 72px) 72px; }
 .wall.dropping { box-shadow: inset 0 0 0 6px var(--highlight); }
 .topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
+.logo { width: 40px; height: 40px; }
 .topbar h1 { margin-right: auto; }
 .topbar input { width: min(280px, 40vw); }
 .menu-button { width: 42px; padding: 0; background: none; border-color: transparent; }
@@ -67,12 +66,15 @@ dialog .destructive { background: var(--stop); border-color: var(--stop); color:
 .menu button:hover, .menu button:focus-visible { background: var(--wall); }
 .menu-who { display: grid; max-width: 260px; padding: 8px 12px 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .wall .error { margin-bottom: 24px; }
-.sheets { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 40px 32px; }
-.sheets a { display: block; color: inherit; text-decoration: none; border-radius: 2px; }
-.sheet { display: block; aspect-ratio: 4 / 3; background: var(--paper); border-radius: 2px; box-shadow: 0 1px 0 var(--edge), 0 10px 16px -12px var(--shadow); overflow: hidden; }
+.sheets { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 24px; }
+.sheets li { display: flex; flex-direction: column; min-width: 0; background: var(--sheet); border: 1px solid var(--edge); border-radius: 12px; }
+.sheets li:not(.new):hover { border-color: var(--field-line); }
+.sheets a { display: block; color: inherit; text-decoration: none; border-radius: 11px 11px 0 0; }
+.sheet { display: block; aspect-ratio: 4 / 3; background: var(--paper); border-bottom: 1px solid var(--edge); border-radius: 11px 11px 0 0; overflow: hidden; }
 .sheet img { display: block; width: 100%; height: 100%; object-fit: contain; }
 :root:not([data-theme="light"]) .sheet img { filter: invert(93%) hue-rotate(180deg); } /* same as the editor's dark canvas */
-.sheet-row { display: flex; align-items: flex-start; gap: 4px; }
+.sheet-row { display: flex; align-items: flex-start; gap: 4px; padding: 8px 6px 0 16px; }
+.sheet-note { padding: 0 16px 14px; }
 .sheet-row .menu-button { margin-left: auto; flex: none; }
 .sheets .sheet-name { flex: 0 1 auto; min-width: 0; min-height: 0; margin: 4px 0 0 -7px; padding: 2px 6px; font: 400 21px/1.35 var(--font); text-align: left; white-space: normal; overflow-wrap: anywhere;
   color: inherit; background: none; border: 1px solid transparent; border-radius: 6px; }
@@ -80,11 +82,12 @@ dialog .destructive { background: var(--stop); border-color: var(--stop); color:
 /* A marker stroke behind the name, on each line of it */
 .sheet-name span { background: linear-gradient(var(--mark), var(--mark)) no-repeat 0 85% / 0 45%; transition: background-size .18s ease-out; }
 .sheets a:is(:hover, :focus-visible) + .sheet-row .sheet-name span, button.sheet-name:is(:hover, :focus-visible) span { background-size: 100% 45%; }
-.sheets input.sheet-name { flex: 1; background: var(--sheet); border-color: var(--ink); outline: 3px solid var(--highlight); outline-offset: 0; }
-.sheets .sheet { margin-bottom: 8px; }
-.empty { display: grid; justify-items: start; gap: 20px; }
-.empty p { max-width: 44ch; font-size: 18px; }
-.empty .scribble { width: min(420px, 100%); background: var(--sheet); border-radius: 2px; }
+.sheets input.sheet-name { flex: 1; background: var(--field); border-color: var(--ink); outline: 3px solid var(--highlight); outline-offset: 0; }
+.sheets .new { display: flex; border: 0; background: none; }
+.new button { flex: 1; flex-direction: column; gap: 14px; min-height: 260px; font-size: 21px; background: none; border: 2px dashed var(--field-line); border-radius: 12px; }
+.new button:hover, .new button:focus-visible { background: var(--sheet); border-color: var(--highlight); }
+.new svg { box-sizing: border-box; width: 64px; padding: 12px; border-radius: 50%; background: var(--highlight); fill: none; stroke: var(--on-highlight); stroke-width: 4; stroke-linecap: round; }
+.sheets .empty { padding: 20px; display: grid; gap: 12px; align-content: center; }
 
 /* Sign in, join a board */
 .welcome { min-height: 100%; display: grid; grid-template-columns: minmax(340px, 5fr) 7fr; }
@@ -160,7 +163,9 @@ dialog .row input { flex: 1; }
 @media (max-width: 760px) {
   .welcome { grid-template-columns: 1fr; }
   .welcome aside { display: none; }
-  .topbar { flex-wrap: wrap; }
+  .topbar { flex-wrap: wrap; margin-bottom: 24px; }
+  .new button { min-height: 96px; flex-direction: row; }
+  .new svg { width: 44px; padding: 8px; }
   .topbar input { order: 3; width: 100%; box-sizing: border-box; }
   .banner { bottom: 76px; max-width: 86vw; }
 }
