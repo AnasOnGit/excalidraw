@@ -25,7 +25,7 @@ export async function setupSchema(db: D1Database) {
     "folders ADD COLUMN emoji TEXT NOT NULL DEFAULT ''",
     // Where a board is listed: a user's id (their personal boards), a workspace's id (all its members), or
     // "<workspace>:<user>" (that member's private folders). folders.owner_id holds the same. boards.owner_id is who made it.
-    "boards ADD COLUMN space TEXT NOT NULL DEFAULT ''", "boards ADD COLUMN locked INTEGER NOT NULL DEFAULT 0"])
+    "boards ADD COLUMN space TEXT NOT NULL DEFAULT ''", "comments ADD COLUMN level TEXT NOT NULL DEFAULT ''" /* the block drawing it is in, see src/level.ts */, "boards ADD COLUMN locked INTEGER NOT NULL DEFAULT 0"])
     await db.exec("ALTER TABLE " + column).catch((e) => {
       if (!/duplicate column/i.test(String(e))) throw e;
     });

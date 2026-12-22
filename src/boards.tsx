@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { exportToSvg } from "@excalidraw/excalidraw";
+import { levelOf } from "./level";
 import { api, openBoard, setPendingFile } from "./api";
 import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
@@ -325,7 +326,7 @@ export function Preview({ load, version }: { load: () => Promise<any[]>; version
       if (!entry.isIntersecting) return;
       seen.disconnect();
       try {
-        const elements = await load();
+        const elements = (await load()).filter((e) => !levelOf(e));
         if (!elements.length) return setSrc("");
         const svg = await exportToSvg({ elements, files: null, exportPadding: 24, appState: { exportBackground: false } });
         setSrc("data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML));

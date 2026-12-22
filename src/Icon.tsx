@@ -12,6 +12,8 @@ export const PATHS = {
   saving: CLOUD + "M10 13V9.25M8.25 11 10 9.25 11.75 11",
   failed: CIRCLE + "M10 6.5v4M10 13.25v.01",
   offline: CLOUD + "M3 3l14 14",
+  inside: "M3.5 3.5h13v13h-13zM7 7h6v6H7z",
+  addInside: "M3.5 3.5h13v13h-13zM10 7v6M7 10h6",
   close: "M15 5 5 15M5 5l10 10",
   resolve: CIRCLE + "M7 10.25l2 2 4-4.25",
   reopen: "M4 4.5V8h3.5M4.3 8a6.5 6.5 0 1 1-.6 3.5",

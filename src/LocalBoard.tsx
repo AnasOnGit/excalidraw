@@ -6,6 +6,8 @@ import { guestLibrary, useWheelZoom } from "./Board";
 import { CursorDialog } from "./cursor";
 import { useShapeMenu } from "./contextMenu";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
+import { Inside, useLevels } from "./levels";
+import { reach } from "./level";
 import { usePresent } from "./Present";
 import { toggleBoards } from "./Sidebar";
 import { useTheme } from "./theme";
@@ -15,7 +17,7 @@ type Scene = { elements: readonly any[]; appState: AppState; files: BinaryFiles 
 const VIEW_KEYS = /^(scrollX|scrollY|zoom|viewBackgroundColor|gridModeEnabled|currentItem.*)$/;
 
 const load = async () => {
-  const elements = readLocal();
+  const elements = reach(readLocal()); // nothing to undo yet, so details of deleted blocks can go
   const files = await localImages(elements).catch(() => []);
   tidyLocal(elements).catch(() => {});
   return { elements, appState: JSON.parse(localStorage.localView ?? "{}"), files: Object.fromEntries(files.map((f) => [f.id, f])) };
@@ -32,7 +34,8 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stored = useRef(new Set<string>()); // image ids already in this browser
   useWheelZoom(xapi, wrapper);
-  useShapeMenu(xapi, wrapper);
+  const levels = useLevels(xapi, wrapper);
+  useShapeMenu(xapi, wrapper, levels, true);
   const [present, presentation] = usePresent(xapi);
   const [styling, setStyling] = useState(false); // choosing a cursor
   useHandleLibrary({ excalidrawAPI: xapi, adapter: guestLibrary });
@@ -42,6 +45,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
     timer.current = undefined;
     if (!latest.current) return;
     const { elements, appState, files } = latest.current;
+    const inside = levels.level;
     latest.current = null;
     const live = elements.filter((e) => !e.isDeleted);
     // Another tab may tidy up an image deleted here, so one that comes back by undo is stored again
@@ -54,17 +58,25 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
     }
     try {
       localStorage[LOCAL] = JSON.stringify(live);
-      localStorage.localView = JSON.stringify(Object.fromEntries(Object.entries(appState).filter(([k]) => VIEW_KEYS.test(k))));
+      if (!inside) localStorage.localView = JSON.stringify(Object.fromEntries(Object.entries(appState).filter(([k]) => VIEW_KEYS.test(k))));
       setFailed(false);
     } catch { setFailed(true); } // storage full or blocked
   };
 
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { // the editor's own file would leave out what is inside blocks
+      if (e.key.toLowerCase() !== "s" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      levels.save();
+    };
+    addEventListener("keydown", onKey, { capture: true });
     localStorage.lastBoard = "local="; // where library installs return to
     const onHide = () => { if (document.visibilityState === "hidden") write(); };
     addEventListener("pagehide", write);
     document.addEventListener("visibilitychange", onHide);
     return () => {
+      removeEventListener("keydown", onKey, { capture: true });
       removeEventListener("pagehide", write);
       document.removeEventListener("visibilitychange", onHide);
       write();
@@ -78,7 +90,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
       if (e.key !== LOCAL) return;
       const elements = readLocal();
       latest.current = null;
-      xapi.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
+      xapi.updateScene({ elements: levels.show(elements), captureUpdate: CaptureUpdateAction.NEVER });
       for (const wait of [0, 1000]) { // a new image can land just after the drawing
         await new Promise((r) => setTimeout(r, wait));
         const have = xapi.getFiles();
@@ -100,18 +112,20 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
         autoFocus
         theme={theme}
         langCode={lang}
-        UIOptions={{ canvasActions: { toggleTheme: true } }}
-        initialData={load}
-        onChange={(elements, appState, files) => {
+        UIOptions={{ canvasActions: { toggleTheme: true, export: false, saveToActiveFile: false } }}
+        initialData={() => load().then((data) => ({ ...data, elements: levels.show(data.elements) }))}
+        onDuplicate={levels.onDuplicate}
+        onChange={(_, appState, files) => {
           setTheme(appState.theme);
-          latest.current = { elements, appState, files };
+          latest.current = { elements: levels.all(), appState, files };
           timer.current ??= setTimeout(write, 300);
         }}
         renderTopRightUI={() => signedIn ? null : <div className="board-bar"><a className="button" href="#login">Sign in to share</a></div>}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={signedIn ? toggleBoards : undefined} onCursor={() => setStyling(true)} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save()} onBoards={signedIn ? toggleBoards : undefined} onCursor={() => setStyling(true)} />
       </Excalidraw>
       {!signedIn && <HomeLink href="#login" label="Sign in to your boards" />}
+      {xapi && <Inside levels={levels} xapi={xapi} view={false} name="My drawing" />}
       {presentation}
       {styling && <CursorDialog onClose={() => setStyling(false)} />}
     </div>

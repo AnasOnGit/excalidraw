@@ -142,7 +142,7 @@ async function comments(req: Request, access: Access, user: { id: string; email:
   const { boardId, edit, owner } = access;
   const changed = async () => { await rooms().getByName(boardId).commentsChanged(); return list(); };
   const list = async () => {
-    const { results } = await db().prepare("SELECT id, parent, user_id, author, x, y, text, created, resolved FROM comments WHERE board_id = ? ORDER BY created").bind(boardId).all<any>();
+    const { results } = await db().prepare("SELECT id, parent, level, user_id, author, x, y, text, created, resolved FROM comments WHERE board_id = ? ORDER BY created").bind(boardId).all<any>();
     return json(results.map(({ user_id, ...c }) => ({ ...c, canDelete: owner || (!!user && user_id === user.id) })));
   };
   if (req.method === "GET" && !id) return list();
@@ -154,13 +154,14 @@ async function comments(req: Request, access: Access, user: { id: string; email:
     if (!text) return err(400, "Write a comment first");
     const parent = body.parent == null ? null : String(body.parent);
     const x = parent ? 0 : body.x, y = parent ? 0 : body.y;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return err(400, "Invalid position");
+    const level = parent || body.level == null ? "" : body.level;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || typeof level !== "string" || !/^[\w-]{0,40}$/.test(level)) return err(400, "Invalid position");
     if (parent && !(await db().prepare("SELECT 1 FROM comments WHERE id = ? AND board_id = ? AND parent IS NULL").bind(parent, boardId).first()))
       return err(404, "That comment was deleted");
     const author = user ? profile(user).name : cleanName(body.name, 40) || "Guest";
     const added = await db()
-      .prepare("INSERT INTO comments (id, board_id, parent, user_id, author, x, y, text, created) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM comments WHERE board_id = ?) < 1000")
-      .bind(crypto.randomUUID(), boardId, parent, user?.id ?? null, author, x, y, text, now(), boardId).run();
+      .prepare("INSERT INTO comments (id, board_id, parent, user_id, author, x, y, text, created, level) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM comments WHERE board_id = ?) < 1000")
+      .bind(crypto.randomUUID(), boardId, parent, user?.id ?? null, author, x, y, text, now(), level, boardId).run();
     return added.meta.changes ? changed() : err(409, "This board has 1,000 comments. Delete some first.");
   }
   if (req.method === "PATCH" && id) {

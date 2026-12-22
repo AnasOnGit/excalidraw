@@ -1,6 +1,6 @@
 // What stays in this browser. Drawings go in localStorage, which can be written at the moment a tab closes;
 // images go in IndexedDB, because localStorage only holds about 5 MB. Same split as excalidraw.com.
-import { serializeAsJSON } from "@excalidraw/excalidraw";
+import { boardFile } from "./levels";
 import type { BinaryFileData } from "@excalidraw/excalidraw/types";
 
 let opened: Promise<IDBDatabase> | undefined;
@@ -40,7 +40,7 @@ export const tidyLocal = async (elements: any[]) => {
 export const localAsFile = async () => {
   const elements = readLocal();
   const files = Object.fromEntries((await localImages(elements)).map((f) => [f.id, f]));
-  return new File([serializeAsJSON(elements, JSON.parse(localStorage.localView ?? "{}"), files, "local")], "drawing.excalidraw");
+  return new File([boardFile(elements, JSON.parse(localStorage.localView ?? "{}"), files as any)], "drawing.excalidraw");
 };
 export const removeLocal = async () => {
   const elements = readLocal();

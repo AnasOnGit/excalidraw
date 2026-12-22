@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "check": "tsc --noEmit && node --test src/level.test.ts && vite build",
+    "update-engine": "node scripts/update-engine.mjs",
     "deploy": "vite build && cf deploy --prebuilt"
   },
   "dependencies": {
