@@ -195,12 +195,7 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
               </div>
             </fieldset>
           )}
-          <fieldset className="emojis">
-            <legend>Icon</legend>
-            {["", ...EMOJIS, ...(editing?.emoji && !EMOJIS.includes(editing.emoji) ? [editing.emoji] : [])].map((e) => (
-              <label key={e} title={e ? undefined : "Folder"}><input type="radio" name="emoji" value={e} aria-label={e || "Folder"} defaultChecked={e === (editing?.emoji ?? "")} />{e ? <Emoji>{e}</Emoji> : <Icon name="folder" />}</label>
-            ))}
-          </fieldset>
+          <EmojiPicker initial={editing?.emoji ?? ""} />
         </NameDialog>
       )}
       {open?.kind === "share" && <ShareDialog boardId={open.board.id} name={open.board.name} owner members={team && (open.board.private ? "Only you" : `Members of ${team.name}`)} onClose={() => { setOpen(null); load(); }} />}
@@ -253,6 +248,34 @@ export function NameDialog({ title, label, initial, action, note, max, children,
         <footer><button className="primary" disabled={busy}>{action}</button></footer>
       </form>
     </Dialog>
+  );
+}
+
+// The last emoji in a text, whole: some are several characters
+const lastEmoji = (text: string) => [...new Intl.Segmenter().segment(text)].map((s) => s.segment).filter((s) => /^(\p{Extended_Pictographic}|\p{Regional_Indicator}{2})/u.test(s)).at(-1);
+
+// A folder's icon, sent with the form as "emoji". Emoji typed or pasted join the choices.
+function EmojiPicker({ initial }: { initial: string }) {
+  const [picked, setPicked] = useState(initial);
+  const [own, setOwn] = useState(EMOJIS.includes(initial) ? "" : initial);
+  const [typed, setTyped] = useState("");
+  return (
+    <>
+      <fieldset className="emojis">
+        <legend>Icon</legend>
+        {["", ...EMOJIS, ...(own ? [own] : [])].map((e) => (
+          <label key={e} title={e ? undefined : "Folder"}><input type="radio" name="emoji" value={e} aria-label={e || "Folder"} checked={e === picked} onChange={() => setPicked(e)} />{e ? <Emoji>{e}</Emoji> : <Icon name="folder" />}</label>
+        ))}
+      </fieldset>
+      <label>Or use any emoji<input value={typed} placeholder="Type or paste an emoji" autoComplete="off" aria-describedby="emoji-hint" onChange={(e) => {
+        const emoji = lastEmoji(e.target.value);
+        setTyped(emoji ?? e.target.value);
+        if (!emoji) return;
+        if (!EMOJIS.includes(emoji)) setOwn(emoji);
+        setPicked(emoji);
+      }} /></label>
+      <p className="hint" id="emoji-hint" role="status">{typed && !lastEmoji(typed) ? "That isn't an emoji." : /Mac/.test(navigator.platform) ? "Press Control, Command and Space to see all emoji." : /Win/.test(navigator.platform) ? "Press the Windows key and the period to see all emoji." : ""}</p>
+    </>
   );
 }
 
