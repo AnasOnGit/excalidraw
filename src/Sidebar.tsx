@@ -3,6 +3,8 @@ import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 import { Menu } from "./Menu";
 import { Badges, FolderIcon, Preview, ago, previewOf, sortBoards, useBoards, type BoardItem, type Sort } from "./boards";
+import { setWorkspace } from "./workspaces";
+import { api as call } from "./api";
 import { HomeLink } from "./editor";
 import { readLocal } from "./local";
 import { sendDrafts } from "./offline";
@@ -30,7 +32,7 @@ export function Workspace({ current, children }: { current?: string; children: R
   };
   const latest = useRef(toggle);
   latest.current = toggle;
-  const api = useBoards({ current, onFolder: (from, to) => setFolder((f) => (f === from ? to : f)) });
+  const api = useBoards({ current, onFolder: (from, to) => setFolder((f) => (from === null || f === from ? to : f)) });
   const [folder, setFolder] = useState("");
 
   // Lists are fetched when first needed, again after going to another board (the last one was just saved), and on coming back to the tab
@@ -41,19 +43,26 @@ export function Workspace({ current, children }: { current?: string; children: R
     const onBack = () => { if (document.visibilityState === "visible") api.load(); };
     document.addEventListener("visibilitychange", onBack);
     return () => { clearTimeout(t); document.removeEventListener("visibilitychange", onBack); };
-  }, [needed, current]);
+  }, [needed, current, api.workspace]);
   // A board that was just left may not have heard that its last edits were saved: check, and send them if not
   useEffect(() => { const t = setTimeout(sendDrafts, 3000); return () => clearTimeout(t); }, [current]);
   // Show the folder the open board is in
-  const placed = useRef<string>(undefined);
+  const placed = useRef<string>(undefined), looked = useRef<string>(undefined);
   useEffect(() => {
     const board = api.boards?.find((b) => b.id === current);
-    if (!board || placed.current === current) return;
+    if (!api.boards || !current || placed.current === current) return;
     placed.current = current;
-    setFolder(board.folder);
+    if (board) return setFolder(board.folder);
+    placed.current = undefined;
+    if (looked.current === current) return;
+    looked.current = current;
+    // Not in this list: opened by its address, so go to its workspace. New boards get here before the list has them.
+    call(`/api/boards/${current}`).then((i) => { if (i.workspace !== api.workspace && (i.workspace || i.own)) setWorkspace(i.workspace); }, () => {});
   }, [api.boards, current]);
   useEffect(() => { setDrawer(false); setSearching(false); }, [current]);
 
+  const reload = useRef(api.load);
+  reload.current = () => (api.boards ? api.load() : Promise.resolve()); // only if the lists were opened
   useEffect(() => {
     const onToggle = () => latest.current();
     const onSaved = (e: Event) => api.change((e as CustomEvent).detail, { updated: Date.now() });
@@ -69,8 +78,10 @@ export function Workspace({ current, children }: { current?: string; children: R
     };
     addEventListener("boards", onToggle);
     addEventListener("boardsaved", onSaved);
+    const onAccess = () => reload.current();
+    addEventListener("boardaccess", onAccess);
     addEventListener("keydown", onKey, true);
-    return () => { removeEventListener("boards", onToggle); removeEventListener("boardsaved", onSaved); removeEventListener("keydown", onKey, true); };
+    return () => { removeEventListener("boards", onToggle); removeEventListener("boardsaved", onSaved); removeEventListener("boardaccess", onAccess); removeEventListener("keydown", onKey, true); };
   }, []);
 
   const panel = <Panel api={api} current={current} folder={folder} onFolder={setFolder} onSearch={() => setSearching(true)} />;
@@ -94,22 +105,22 @@ export function Workspace({ current, children }: { current?: string; children: R
 function Panel({ api, current, folder, onFolder, onSearch }: { api: ReturnType<typeof useBoards>; current?: string; folder: string; onFolder: (name: string) => void; onSearch: () => void }) {
   const [sort, setSort] = useState<Sort>(() => SORTS.find(([s]) => s === localStorage.sort)?.[0] ?? "updated");
   const { boards, folders } = api;
-  const here = folders?.find((f) => f.name === folder);
+  const here = folders?.find((f) => f.key === folder);
   const all = sortBoards(boards ?? [], sort);
   const pinned = here ? [] : all.filter((b) => b.pinned);
-  const listed = all.filter((b) => (here ? b.folder === here.name : !b.folder && !b.pinned));
+  const listed = all.filter((b) => (here ? b.folder === here.key : !b.folder && !b.pinned));
   const row = (b: BoardItem) => (
     <li key={b.id} {...api.dragBoard(b)}>
       <a href={"#board=" + b.id} draggable={false} aria-current={b.id === current ? "page" : undefined}>
         {previewOf(b)}
-        <span className="row-text"><b title={b.name}>{b.name}</b><small>{ago(b.updated)}<Badges board={b} /></small></span>
+        <span className="row-text"><b title={b.name}>{b.name}</b><small><span className="cut">{api.byline(b)}{ago(b.updated)}</span><Badges board={b} /></small></span>
       </a>
       {api.boardMenu(b)}
     </li>
   );
   return (
     <>
-      <a className="side-home" href="#"><img src="/favicon.svg" alt="" />Boards</a>
+      <div className="side-home"><a href="#" title="Boards page" aria-label="Boards page"><img src="/favicon.svg" alt="" /></a>{api.switcher}</div>
       <button className="quick" onClick={onSearch}><Icon name="search" />Quick search<kbd>{MOD}P</kbd></button>
       <header>
         {here && <button className="menu-button" title="All boards" aria-label="Back to all boards" onClick={() => onFolder("")} {...api.dropTarget("")}><Icon name="back" /></button>}
@@ -118,10 +129,10 @@ function Panel({ api, current, folder, onFolder, onSearch }: { api: ReturnType<t
         <Menu label={`Sort, now by ${SORTS.find(([s]) => s === sort)![1].toLowerCase()}`} icon="sort">
           {SORTS.map(([s, label]) => <button key={s} aria-pressed={s === sort} onClick={() => { setSort(s); store("sort", s); }}><Icon name={s === sort ? "check" : "blank"} />{label}</button>)}
         </Menu>
-        <Menu label="New board or folder" icon="plus">
-          <button onClick={() => api.setOpen({ kind: "new", folder: here?.name ?? "" })}><Icon name="addFile" />New board</button>
+        {api.canAdd && <Menu label="New board or folder" icon="plus">
+          <button onClick={() => api.setOpen({ kind: "new", folder: here?.key ?? "" })}><Icon name="addFile" />New board</button>
           <button onClick={() => api.setOpen({ kind: "newFolder" })}><Icon name="addFolder" />New folder</button>
-        </Menu>
+        </Menu>}
       </header>
       {api.messages}
       <div className="side-list">
@@ -131,8 +142,8 @@ function Panel({ api, current, folder, onFolder, onSearch }: { api: ReturnType<t
             <h3>Folders</h3>
             <ul>
               {folders.map((f) => (
-                <li key={f.name} {...api.dropTarget(f.name)}>
-                  <button onClick={() => onFolder(f.name)}><FolderIcon folder={f} /><b title={f.name}>{f.name}</b><small>{boards?.filter((b) => b.folder === f.name).length || ""}<span className="sr-only"> boards</span></small></button>
+                <li key={f.key} {...api.dropTarget(f.key)}>
+                  <button onClick={() => onFolder(f.key)}><FolderIcon folder={f} /><b title={f.name}>{f.name}</b><small>{!!f.private && "Only you "}{boards?.filter((b) => b.folder === f.key).length || ""}<span className="sr-only"> boards</span></small></button>
                   {api.folderMenu(f)}
                 </li>
               ))}
@@ -146,8 +157,8 @@ function Panel({ api, current, folder, onFolder, onSearch }: { api: ReturnType<t
             <li><a href="#local" aria-current={current ? undefined : "page"}><Preview load={async () => readLocal()} /><span className="row-text"><b>My drawing</b><small>Only in this browser</small></span></a></li>
           )}
         </ul>
-        {here && boards && !listed.length && <p className="hint">This folder is empty. Drag boards here, or use Move to folder in a board's menu.</p>}
-        {!here && boards && !boards.length && <p className="hint">You have no boards yet. Create one with the + button.</p>}
+        {here && boards && !listed.length && <p className="hint">This folder is empty.{api.canAdd && " Drag boards here, or use Move in a board's menu."}</p>}
+        {!here && boards && !boards.length && <p className="hint">{api.canAdd ? "No boards yet. Create one with the + button." : "Nobody has added a board to this workspace yet."}</p>}
       </div>
       <a className="side-trash" href="#trash"><Icon name="trash" />Trash</a>
     </>
@@ -184,7 +195,7 @@ function QuickSearch({ boards, current, onClose }: { boards: BoardItem[] | null;
         {found.map((b, i) => (
           <li key={b.id} id={`${id}-${i}`} role="option" aria-selected={i === at} onPointerMove={() => setAt(i)} onClick={(e) => go(b, e.metaKey || e.ctrlKey)}>
             {previewOf(b)}
-            <span className="row-text"><b>{b.name}</b><small>{b.folder && `${b.folder}, `}{ago(b.updated)}</small></span>
+            <span className="row-text"><b>{b.name}</b><small>{b.folder && `${b.folder.trim()}, `}{ago(b.updated)}</small></span>
             <Badges board={b} />
           </li>
         ))}

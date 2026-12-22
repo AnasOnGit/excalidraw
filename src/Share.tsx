@@ -12,9 +12,10 @@ const when = (t: number) => new Date(t).toLocaleString([], {
 // What <input type="datetime-local"> reads and writes: local time without a zone
 const toField = (t: number) => new Date(t - new Date(t).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
-// Create links, see the active ones, change when they end, cancel them. Only the owner can manage existing links;
+// Create links, see the active ones, change when they end, cancel them. Only people who manage the board see existing links;
 // anyone else sees the ones they just made.
-export function ShareDialog({ boardId, name, owner, onClose }: { boardId: string; name: string; owner: boolean; onClose: () => void }) {
+export function ShareDialog({ boardId, name, owner, members, onClose }: { boardId: string; name: string; owner: boolean; members?: string; // who can open it without a share link, when that isn't everyone with an account
+  onClose: () => void }) {
   const [edit, setEdit] = useState(true);
   const [hours, setHours] = useState(24);
   const [error, setError] = useState("");
@@ -91,8 +92,8 @@ export function ShareDialog({ boardId, name, owner, onClose }: { boardId: string
             </li>
           ))}
           <li>
-            <LinkInfo icon="people" title="People with an account">Can edit, never ends</LinkInfo>
-            {copyButton(boardUrl, "link for people with an account")}
+            {members ? <LinkInfo icon="people" title={members}>Need no share link</LinkInfo> : <LinkInfo icon="people" title="People with an account">Can edit, never ends</LinkInfo>}
+            {copyButton(boardUrl, members ? "link for members" : "link for people with an account")}
           </li>
         </ul>
         <p className="sr-only" role="status">{copied && "Link copied"}</p>

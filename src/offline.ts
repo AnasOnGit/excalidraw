@@ -42,7 +42,10 @@ export async function sendDrafts() {
       const text = localStorage[name];
       if (!lock || !text) return; // open in some tab, which sends them itself
       const id = name.slice(6), elements: any[] = JSON.parse(text);
-      try { await api(boardPath(id)); } catch (e: any) {
+      try {
+        const info = await api(boardPath(id));
+        if (info.locked || info.edit === false) return; // they stay until this person can draw here again
+      } catch (e: any) {
         if (e.status === 404 && id.length === 36) localStorage.removeItem(name); // the board was deleted
         throw e;
       }

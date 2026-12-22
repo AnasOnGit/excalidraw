@@ -6,6 +6,7 @@ import { LocalBoard } from "./LocalBoard";
 import { Workspace } from "./Sidebar";
 import { Trash } from "./Trash";
 import { api, type Me } from "./api";
+import { setWorkspace, type Team } from "./workspaces";
 import { sendDrafts, startOffline } from "./offline";
 import "./app.css";
 
@@ -42,6 +43,7 @@ function App() {
 
   if (me === undefined) return null;
   if (hash.share) return <Shared key={hash.share} token={hash.share} accountName={me?.name} />;
+  if (hash.join) return <Join token={hash.join} me={me} onMe={setMe} />;
   // New visitors start drawing right away; signing in is one click from there
   if (hash.local !== undefined || (!me && !hash.board && hash.login === undefined)) return me ? <Workspace><LocalBoard signedIn /></Workspace> : <LocalBoard signedIn={false} />;
   if (!me) return <Auth onDone={setMe} />;
@@ -76,6 +78,24 @@ function Shared({ token, accountName }: { token: string; accountName?: string })
   );
 }
 
+// Someone opening an invitation to a workspace
+function Join({ token, me, onMe }: { token: string; me: Me | null; onMe: (me: Me) => void }) {
+  const [team, setTeam] = useState<Team | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { api(`/api/invites/${token}`).then(setTeam, (e) => setError(e.message)); }, []);
+  if (!team) return error ? <Welcome><h1>{error}</h1><p className="hint">Ask the person who sent it for a new one.</p></Welcome> : null;
+  if (!me) return <Auth onDone={onMe} joining={team.name} />;
+  return (
+    <Welcome>
+      <h1>Join “{team.name}”</h1>
+      <p className="hint">{team.role === "viewer" ? "You'll see the workspace's boards, but you can't change them." : "You'll be able to draw on the workspace's boards and organize them."}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="primary" onClick={() => api(`/api/invites/${token}`, {}).then(() => { setWorkspace(team.id); location.hash = ""; }, (e) => setError(e.message))}>Join workspace</button>
+      <p className="hint">You're signed in as {me.email}.</p>
+    </Welcome>
+  );
+}
+
 function Welcome({ children, foot }: { children: ReactNode; foot?: ReactNode }) {
   return (
     <main className="welcome">
@@ -89,7 +109,7 @@ function Welcome({ children, foot }: { children: ReactNode; foot?: ReactNode }) 
   );
 }
 
-function Auth({ onDone }: { onDone: (me: Me) => void }) {
+function Auth({ onDone, joining }: { onDone: (me: Me) => void; joining?: string }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -104,7 +124,7 @@ function Auth({ onDone }: { onDone: (me: Me) => void }) {
   return (
     <Welcome foot={<>Just want to sketch? <a href="#local">Draw without an account</a></>}>
       <div className="intro">
-        <h1>{signup ? "Create your account" : "Sign in to your boards"}</h1>
+        <h1>{joining ? `${signup ? "Create an account" : "Sign in"} to join “${joining}”` : signup ? "Create your account" : "Sign in to your boards"}</h1>
         <p className="hint">
           {signup ? "Already have an account? " : "New here? "}
           <button className="link" onClick={() => { setMode(signup ? "login" : "signup"); setError(""); }}>{signup ? "Sign in" : "Create an account"}</button>

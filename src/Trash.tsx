@@ -3,9 +3,10 @@ import { api } from "./api";
 import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 import { ago, countBoards, previewOf } from "./boards";
+import { inWorkspace, useWorkspace, type Team } from "./workspaces";
 import { dropImage, getImage } from "./local";
 
-type Item = { id: string; name: string; folder: string; deleted: number };
+type Item = { id: string; name: string; folder: string; deleted: number; private: number; own: number };
 const KEEP = 30; // days; the server deletes them after that (KEEP_TRASH in worker/index.ts)
 const daysLeft = (t: number) => Math.max(0, Math.ceil(KEEP - (Date.now() - t) / 864e5));
 
@@ -22,7 +23,11 @@ export function Trash() {
   const [error, setError] = useState("");
   const [note, setNote] = useState<Item | null>(null); // just restored
   const [asking, setAsking] = useState<Item[] | null>(null); // boards about to be deleted for good
-  useEffect(() => { api("/api/trash").then(setItems, (e) => setError(e.message)); }, []);
+  const workspace = useWorkspace();
+  const [team, setTeam] = useState<Team>();
+  const mine = items?.filter((b) => b.own) ?? []; // may delete for good
+  useEffect(() => { if (workspace) api("/api/workspaces").then((all: Team[]) => setTeam(all.find((t) => t.id === workspace)), () => {}); }, []);
+  useEffect(() => { api(inWorkspace("/api/trash", workspace)).then(setItems, (e) => setError(e.message)); }, []);
   const gone = (ids: string[]) => setItems((all) => all!.filter((b) => !ids.includes(b.id)));
   const restore = (b: Item) => {
     setError("");
@@ -34,14 +39,14 @@ export function Trash() {
     <div className="wall">
       <header className="topbar">
         <img className="logo" src="/favicon.svg" alt="" />
-        <h1>Trash</h1>
-        {!!items?.length && <button className="danger" onClick={() => setAsking(items)}>Empty Trash</button>}
+        <h1>Trash{team && ` in ${team.name}`}</h1>
+        {mine.length > 0 && <button className="danger" onClick={() => setAsking(mine)}>Empty Trash</button>}
       </header>
       <main>
         <nav className="crumbs" aria-label="Back"><a href="#">Back to boards</a></nav>
         {error && <p className="error" role="alert">{error}</p>}
         {note && <p className="note" role="status"><span>Restored “{note.name}”{note.folder && ` to ${note.folder}`}</span><a href={"#board=" + note.id}>Open it</a></p>}
-        {items && <p className="hint trash-hint">{items.length ? `Boards stay here for ${KEEP} days, then they're deleted for good. Their share links work again if you restore them.` : `Trash is empty. Boards you delete stay here for ${KEEP} days.`}</p>}
+        {items && <p className="hint trash-hint">{items.length ? `Boards stay here for ${KEEP} days, then they're deleted for good. Their share links work again if you restore them.${mine.length < items.length ? " Only the person who made a board or a workspace owner can delete it sooner." : ""}` : `Trash is empty. Boards you delete stay here for ${KEEP} days.`}</p>}
         <ul className="sheets">
           {items?.map((b) => (
             <li key={b.id}>
@@ -49,8 +54,8 @@ export function Trash() {
               <div className="sheet-row"><span className="sheet-name" title={b.name}><span>{b.name}</span></span></div>
               <p className="hint sheet-note"><span>Deleted {ago(b.deleted)}, {daysLeft(b.deleted) === 1 ? "1 day" : `${daysLeft(b.deleted)} days`} left</span></p>
               <div className="sheet-actions">
-                <button onClick={() => restore(b)}><Icon name="reopen" />Restore</button>
-                <button className="icon danger" title="Delete for good" aria-label={`Delete ${b.name} for good`} onClick={() => setAsking([b])}><Icon name="trash" /></button>
+                <button disabled={team?.role === "viewer" && !b.private} onClick={() => restore(b)}><Icon name="reopen" />Restore</button>
+                {!!b.own && <button className="icon danger" title="Delete for good" aria-label={`Delete ${b.name} for good`} onClick={() => setAsking([b])}><Icon name="trash" /></button>}
               </div>
             </li>
           ))}
