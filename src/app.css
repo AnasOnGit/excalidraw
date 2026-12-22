@@ -80,7 +80,7 @@ dialog .destructive { background: var(--stop); border-color: var(--stop); color:
 .sheet-row { display: flex; align-items: flex-start; gap: 4px; padding: 8px 6px 0 16px; }
 .sheet-note { padding: 0 16px 14px; }
 .sheet-row .menu-button { margin-left: auto; flex: none; }
-.sheets .sheet-name { flex: 0 1 auto; min-width: 0; min-height: 0; margin: 4px 0 0 -7px; padding: 2px 6px; font: 400 21px/1.35 var(--font); text-align: left; white-space: normal; overflow-wrap: anywhere;
+.sheets .sheet-name { display: block; flex: 0 1 auto; min-width: 0; min-height: 0; margin: 4px 0 0 -7px; padding: 2px 6px; font: 400 21px/1.35 var(--font); text-align: left; white-space: normal; overflow-wrap: anywhere;
   color: inherit; background: none; border: 1px solid transparent; border-radius: 6px; }
 .sheets button.sheet-name { cursor: text; }
 /* A marker stroke behind the name, on each line of it */
@@ -150,45 +150,77 @@ dialog .row input { flex: 1; }
 .links li button:not(.link) { min-height: 34px; padding: 0 12px; }
 
 /* On the board */
+.editor { height: 100%; position: relative; }
 .excalidraw.excalidraw { --ui-font: var(--font); }
 .excalidraw .language { width: 100%; height: 2rem; }
+.glyph { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+/* The logo sits before the menu button, which makes room for it */
+.home-link { position: absolute; z-index: 4; top: 16px; inset-inline-start: 16px; border-radius: 8px; }
+.home-link img { display: block; width: 36px; height: 36px; border-radius: 8px; }
+.home-link:hover { box-shadow: 0 0 0 2px var(--highlight); }
+.home-link:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.excalidraw:not(.excalidraw--mobile) .main-menu-trigger { margin-inline-start: 44px; }
+.editor:has(.zen-mode) .home-link { display: none; }
 .board-bar { display: flex; gap: 8px; }
-.board-bar button, .board-bar .button { min-height: 36px; padding: 0 12px; font-size: 14px; }
-.board-bar a.button { color: var(--ink); }
-/* Narrow windows: no room beside the toolbar */
-@media (max-width: 1100px) { .excalidraw:not(.excalidraw--mobile) .board-bar { position: fixed; top: 100px; inset-inline-end: 16px; } }
-/* Phones: the toolbar fills the top row, so the bar sits under it */
-.excalidraw--mobile .board-bar { position: fixed; top: 72px; inset-inline-start: 16px; }
-.board-bar .save { min-width: 72px; }
-.excalidraw--mobile .board-bar { gap: 6px; }
-.excalidraw--mobile .board-bar :is(button, .button) { padding: 0 8px; }
+.board-bar :is(button, .button) { min-height: 36px; min-width: 36px; padding: 0; gap: 6px; font-size: 14px; border-radius: 8px; }
+.board-bar a.button { padding: 0 12px; color: var(--ink); }
+.board-bar .share { padding: 0 12px 0 10px; }
+.board-bar button[aria-expanded="true"] { border-color: var(--ink); }
 .board-bar .save.unsaved { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
 .board-bar .save.failed { border-color: var(--stop); color: var(--stop); }
+@media (max-width: 1200px) { .board-bar .share { padding: 0; } .board-bar .share span { display: none; } }
+/* Narrow windows: no room beside the toolbar */
+@media (max-width: 1000px) { .excalidraw:not(.excalidraw--mobile) .board-bar { position: fixed; top: 100px; inset-inline-end: 16px; } }
+/* Phones: the toolbar fills the top row, so the logo and the bar sit under it */
+.excalidraw--mobile .board-bar { position: fixed; top: 72px; inset-inline-start: 60px; }
+.editor:has(.excalidraw--mobile) .home-link { top: 72px; }
 .banner { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 3; max-width: 46vw; text-align: center;
   background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; font-size: 14px; }
 
 /* Comments: pins sit above the drawing and below the editor's toolbars, cards and the list above both */
 .pins { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
 .pins.placing { pointer-events: auto; cursor: crosshair; }
-.comments .pin { position: absolute; translate: 0 -100%; display: grid; place-items: center; width: 32px; min-height: 32px; height: 32px; padding: 0; pointer-events: auto;
+.avatar { display: grid; place-items: center; width: 28px; height: 28px; font-size: 14px; line-height: 1; color: var(--on-highlight); background: var(--highlight); border-radius: 50%; }
+.comments .pin { position: absolute; translate: 0 -100%; display: grid; place-items: center; width: 32px; min-height: 32px; height: 32px; padding: 0; pointer-events: auto; touch-action: none;
   font-size: 15px; color: var(--on-highlight); background: var(--highlight); border: 2px solid var(--on-highlight); border-radius: 50% 50% 50% 4px; }
+.comments .pin[title] { cursor: grab; }
+.comments .pin.moving { cursor: grabbing; box-shadow: 0 8px 14px -4px var(--shadow); }
 .comments .pin.done { opacity: .55; }
 .placing .pin { pointer-events: none; }
-.comments :is(.card, .panel-list) { position: absolute; z-index: 5; box-sizing: border-box; width: 300px; padding: 14px; display: flex; flex-direction: column; gap: 12px;
-  color: var(--ink); background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 28px -12px var(--shadow); }
-.comments .card { max-height: 400px; }
+.comments :is(.card, .panel-list) { position: absolute; z-index: 5; box-sizing: border-box; width: 300px; display: flex; flex-direction: column;
+  color: var(--ink); background: var(--sheet); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 28px -12px var(--shadow); }
+.comments .card { z-index: 6; }
 .comments .panel-list { top: 64px; right: 16px; max-height: min(480px, calc(100% - 140px)); }
-.comments header { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
-.comments header h2 { margin-right: auto; }
-.comments ul { list-style: none; padding: 0; overflow-y: auto; display: grid; gap: 12px; overflow-wrap: anywhere; }
-.comments .text { white-space: pre-wrap; }
-.comments li .link { font-size: 14px; }
-.panel-list li button { display: grid; justify-content: stretch; gap: 2px; width: 100%; padding: 8px 10px; line-height: 1.4; text-align: start; white-space: normal; }
+.comments header { display: flex; align-items: center; gap: 2px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--edge); }
+.comments header :is(h2, h3) { margin-right: auto; font-size: 17px; }
+.comments .handle { cursor: grab; touch-action: none; user-select: none; }
+.comments .handle:active { cursor: grabbing; }
+.comments .icon { flex: none; width: 34px; min-height: 34px; padding: 0; color: var(--ink-soft); background: none; border-color: transparent; border-radius: 8px; }
+.comments .icon:is(:hover, [aria-pressed="true"]) { color: var(--ink); background: var(--wall); border-color: transparent; }
+.comments ul { list-style: none; padding: 8px; overflow-y: auto; overflow-wrap: anywhere; }
+/* One message: picture, name and time, then the text under the name */
+.comments :is(.card li, .panel-list li button) { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; justify-items: start; align-items: start; padding: 8px; }
+.comments :is(.card li, .panel-list li button) > .avatar { grid-row: 1 / span 3; }
+.comments :is(.card li, .panel-list li button) > :not(.avatar, .remove) { grid-column: 2; }
+.comments .who { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; font-size: 15px; line-height: 1.4; }
+.comments .card .who { padding-right: 28px; }
+.comments time { font-size: 13px; color: var(--ink-soft); }
+.comments .text { white-space: pre-wrap; line-height: 1.45; }
+.comments .remove { position: absolute; top: 3px; right: 2px; width: 30px; min-height: 30px; }
+.comments .remove:hover { color: var(--stop); }
+.comments .remove .glyph { width: 17px; height: 17px; }
+.panel-list li button { width: 100%; text-align: start; white-space: normal; background: none; border-color: transparent; border-radius: 8px; }
+.panel-list li button:is(:hover, [aria-current]) { background: var(--wall); border-color: transparent; }
 .panel-list li .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.comments form { display: grid; gap: 8px; }
-.comments textarea { width: 100%; box-sizing: border-box; resize: none; }
-.comments footer { display: flex; justify-content: flex-end; gap: 8px; }
-.comments label.check { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.panel-list .none { display: grid; justify-items: start; gap: 12px; padding: 16px; }
+.panel-list .none button { gap: 8px; }
+.comments .error { margin: 8px 16px; font-size: 15px; }
+.comments form { padding: 8px 12px 12px; }
+.compose { display: flex; align-items: flex-end; gap: 4px; padding: 4px; background: var(--field); border: 1px solid var(--field-line); border-radius: 10px; }
+.compose:focus-within { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.comments .compose textarea { flex: 1; field-sizing: content; box-sizing: border-box; min-height: 34px; max-height: 120px; padding: 5px 8px; line-height: 1.5; resize: none; background: none; border: 0; outline: none; }
+.comments .send:not(:disabled) { color: var(--on-highlight); background: var(--highlight); }
+.comments label.check { display: flex; align-items: center; gap: 8px; padding: 10px 16px; font-size: 15px; border-top: 1px solid var(--edge); }
 .comments .place-hint { margin: 0; z-index: 5; background: var(--highlight); color: var(--on-highlight); }
 
 /* Presenting */
@@ -201,7 +233,7 @@ dialog .row input { flex: 1; }
 .present-bar button { min-height: 36px; padding: 0 12px; }
 @media (hover: none) { .present-bar { opacity: .8; } }
 
-@media (max-width: 1100px) { .comments .panel-list { top: 148px; max-height: calc(100% - 240px); } }
+@media (max-width: 1000px) { .comments .panel-list { top: 148px; max-height: calc(100% - 240px); } }
 @media (max-width: 760px) {
   .welcome { grid-template-columns: 1fr; }
   .welcome aside { display: none; }

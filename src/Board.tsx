@@ -5,14 +5,15 @@ import "@excalidraw/excalidraw/index.css";
 import { api, takePendingFile } from "./api";
 import { Comments } from "./Comments";
 import { Dialog } from "./Dialog";
-import { EditorMenu, useLanguage } from "./editor";
+import { Icon } from "./Icon";
+import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
 import { useTheme } from "./theme";
 import { dropImage, getImage, putImage } from "./local";
 
 // boardId: signed-in user. shareToken: guest with a link, who may only view unless the link allows editing.
 type SaveState = "saved" | "unsaved" | "saving" | "failed" | "offline";
-const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", unsaved: "Save", saving: "Saving", failed: "Try saving again", offline: "Reconnecting" };
+const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", unsaved: "Save now", saving: "Saving", failed: "Not saved. Try again", offline: "Reconnecting" };
 
 type Props = { boardId: string; username: string; shareToken?: undefined; view?: false } | { shareToken: string; username: string; view: boolean; boardId?: undefined };
 
@@ -300,7 +301,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   if (ended) return <main className="welcome"><section><h1>{ended}</h1>{boardId ? <a className="button" href="#">Go to your boards</a> : <p className="hint">Ask the person who sent it for a new link.</p>}</section></main>;
 
   return (
-    <div ref={wrapper} style={{ height: "100%", position: "relative" }}>
+    <div ref={wrapper} className="editor">
       {info?.expires && (
         <div className="banner" dir="ltr">{view ? "View only" : `Editing as ${username}`} on “{info.name}”, link expires {new Date(info.expires).toLocaleString()}</div>
       )}
@@ -317,16 +318,16 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
         onPointerUpdate={({ pointer, button }) => { if (!view) sendPointer({ pointer, button }); }}
         renderTopRightUI={() => (
           <div className="board-bar">
-            {boardId && <a className="button" href="#">Boards</a>}
             {!view && <button className={"save " + saveState} onClick={save} disabled={saveState !== "unsaved" && saveState !== "failed"}
-              title="Saves by itself every 30 seconds and when you leave" aria-live="polite">{SAVE_LABEL[saveState]}</button>}
-            <button aria-expanded={commentsOpen} onClick={() => setCommentsOpen(!commentsOpen)}>Comments</button>
-            {boardId && <button className="primary" onClick={() => setSharing(true)}>Share</button>}
+              title={`${SAVE_LABEL[saveState]}. Saves by itself every 30 seconds and when you leave.`} aria-live="polite"><Icon name={saveState} /><span className="sr-only">{SAVE_LABEL[saveState]}</span></button>}
+            <button title="Comments" aria-label="Comments" aria-expanded={commentsOpen} onClick={() => setCommentsOpen(!commentsOpen)}><Icon name="comment" /></button>
+            {boardId && <button className="primary share" title="Share" aria-label="Share" onClick={() => setSharing(true)}><Icon name="share" /><span>Share</span></button>}
           </div>
         )}
       >
         <EditorMenu lang={lang} onLang={setLang} onPresent={present} />
       </Excalidraw>
+      <HomeLink href="#" label="Home" />
       {presentation}
       {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={!view} panel={commentsOpen} onPanel={setCommentsOpen} />}
       {sharing && boardId && <ShareDialog boardId={boardId} owner={!!info?.owner} onClose={() => setSharing(false)} />}

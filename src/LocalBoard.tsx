@@ -3,7 +3,7 @@ import { Excalidraw, CaptureUpdateAction, useHandleLibrary } from "@excalidraw/e
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { guestLibrary, useWheelZoom } from "./Board";
-import { EditorMenu, useLanguage } from "./editor";
+import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
 import { useTheme } from "./theme";
 import { LOCAL, localImages, putImage, readLocal, tidyLocal } from "./local";
@@ -86,7 +86,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
   }, [xapi]);
 
   return (
-    <div ref={wrapper} style={{ height: "100%", position: "relative" }}>
+    <div ref={wrapper} className="editor">
       <div className={"banner" + (failed ? " error" : "")} role="status" dir="ltr">
         {failed ? "Not saved: this browser's storage is full or blocked. Save to a file from the menu." : "Saved in this browser only"}
       </div>
@@ -102,12 +102,11 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
           latest.current = { elements, appState, files };
           timer.current ??= setTimeout(write, 300);
         }}
-        renderTopRightUI={() => (
-          <div className="board-bar"><a className="button" href={signedIn ? "#" : "#login"}>{signedIn ? "Boards" : "Sign in to share"}</a></div>
-        )}
+        renderTopRightUI={() => signedIn ? null : <div className="board-bar"><a className="button" href="#login">Sign in to share</a></div>}
       >
         <EditorMenu lang={lang} onLang={setLang} onPresent={present} />
       </Excalidraw>
+      <HomeLink href={signedIn ? "#" : "#login"} label={signedIn ? "Home" : "Sign in to your boards"} />
       {presentation}
     </div>
   );
