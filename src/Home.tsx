@@ -14,8 +14,8 @@ type Open = "account" | "removeLocal" | "";
 const folderHref = (name: string) => (name ? "#folder=" + encodeURIComponent(name) : "#");
 
 export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => void; folder: string }) {
-  const { boards, folders, load, create, rename, dragBoard, dropTarget, boardMenu, folderMenu, dialogs, messages, setOpen: openDialog, setError } =
-    useBoards({ onFolder: (from, to) => { if (from === wanted) location.hash = folderHref(to); } });
+  const { workspace, canAdd, manages, switcher, byline, boards, folders, load, create, rename, dragBoard, dropTarget, boardMenu, folderMenu, dialogs, messages, setOpen: openDialog, setError } =
+    useBoards({ onFolder: (from, to) => { if (from === null || from === wanted) location.hash = folderHref(to); } });
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open>("");
   const [hasLocal, setHasLocal] = useState(() => readLocal().length > 0);
@@ -24,12 +24,12 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
   const fileInput = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
   const online = useOnline();
-  useEffect(() => { load(); if (online) sendDrafts(); }, [online]);
+  useEffect(() => { load(); if (online) sendDrafts(); }, [online, workspace]);
 
-  const here = folders?.find((f) => f.name === wanted);
+  const here = folders?.find((f) => f.key === wanted);
   const folder = !folders || here ? wanted : ""; // removed or renamed elsewhere: show the boards page
   const openFile = (file?: File) => {
-    if (!file) return;
+    if (!file || !canAdd) return;
     if (!/\.(excalidraw|json)$/i.test(file.name)) return setError("Choose a file ending in .excalidraw");
     create(file.name.replace(/\.(excalidraw|json)$/i, ""), folder, file).catch((e) => setError(e.message));
   };
@@ -47,7 +47,7 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
       onDrop={(e) => { e.preventDefault(); setDropping(false); openFile(e.dataTransfer.files[0]); }}>
       <header className="topbar">
         <img className="logo" src="/favicon.svg" alt="" />
-        <h1>Boards</h1>
+        <h1>{switcher}</h1>
         {!!boards?.length && (
           <input type="search" placeholder="Search boards" aria-label="Search boards" value={query} onChange={(e) => setQuery(e.target.value)} />
         )}
@@ -55,7 +55,7 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
           <p className="menu-who">{me.name}<span className="hint">{me.email}</span></p>
           <button onClick={() => setOpen("account")}><Icon name="person" />Edit your name</button>
           <button onClick={() => { location.hash = "trash"; }}><Icon name="trash" />Trash</button>
-          <button onClick={() => fileInput.current!.click()}><Icon name="folder" />Open file</button>
+          {canAdd && <button onClick={() => fileInput.current!.click()}><Icon name="folder" />Open file</button>}
           <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}><Icon name={theme === "dark" ? "sun" : "moon"} />{theme === "dark" ? "Light mode" : "Dark mode"}</button>
           <button onClick={() => api("/api/logout", {}).then(() => location.reload(), (e) => setError(e.message))}><Icon name="signOut" />Sign out</button>
         </Menu>
@@ -70,14 +70,14 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
           <nav className="crumbs" aria-label="Folder">
             <a href="#" {...dropTarget("")}>Boards</a>
             <FolderIcon folder={here} />
-            <h2>{folder}</h2>
+            <h2>{here.name}</h2>
             {folderMenu(here)}
           </nav>
         )}
         {searching && !shown?.length && !shownFolders.length && !showLocal && <p className="hint">No boards or folders match “{query}”.</p>}
 
         <ul className="sheets">
-          {!searching && (
+          {!searching && canAdd && (
             <li className="new">
               <button onClick={() => openDialog({ kind: "new", folder })}>
                 <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 9c.6 10 .3 20-.2 30M9 24.4c10-.9 20-.8 30-.2" /></svg>
@@ -87,27 +87,27 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
             </li>
           )}
           {shownFolders.map((item) => {
-            const f = item.name;
+            const { key: f, name } = item;
             const inside = boards?.filter((b) => b.folder === f) ?? [];
             const count = inside.length ? countBoards(inside.length) + " inside" : "Empty folder";
             return (
               <li key={"folder:" + f} className="folder" {...dropTarget(f)}>
-                <a href={folderHref(f)} draggable={false} aria-label={`Open folder ${f}, ${count}`} onClick={() => setQuery("")}>
+                <a href={folderHref(f)} draggable={false} aria-label={`Open folder ${name}, ${count}`} onClick={() => setQuery("")}>
                   <span className="peek">{sortBoards(inside).slice(0, 3).map((b) => <Fragment key={b.id}>{previewOf(b)}</Fragment>)}</span>
-                  <span className="pocket"><b title={f}>{item.emoji && item.emoji + " "}{f}</b><small>{count}</small></span>
+                  <span className="pocket"><b title={name}>{item.emoji && item.emoji + " "}{name}</b><small>{count}{!!item.private && ", only you"}</small></span>
                 </a>
                 {folderMenu(item)}
               </li>
             );
           })}
-          {boards && !boards.length && !hasLocal && (
+          {boards && !boards.length && !hasLocal && !folder && (
             <li className="empty">
               <Scribble />
-              <p>Your boards will show up here. Share a board's link to draw with other people, or drop an .excalidraw file on this page to open it.</p>
+              <p>{!workspace ? "Your boards will show up here. Share a board's link to draw with other people, or drop an .excalidraw file on this page to open it." : canAdd ? "Boards you make here are shared with everyone in this workspace. Invite people from the menu at the top." : "Nobody has added a board to this workspace yet."}</p>
             </li>
           )}
           {folder && !searching && boards && !shown?.length && (
-            <li className="empty"><p>This folder is empty. Drag boards onto it, or use “Move to folder” in a board's menu.</p></li>
+            <li className="empty"><p>This folder is empty.{canAdd && " Drag boards onto it, or use “Move” in a board's menu."}</p></li>
           )}
           {showLocal && (
             <li>
@@ -123,13 +123,13 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
             </li>
           )}
           {shown?.map((b) => (
-            <li key={b.id} {...dragBoard(b)} draggable={editing !== b.id}>
+            <li key={b.id} {...dragBoard(b)} draggable={manages(b) && editing !== b.id}>
               <a draggable={false} href={"#board=" + b.id} aria-label={`Open ${b.name}`}>{previewOf(b)}</a>
               <div className="sheet-row">
-                <BoardName name={b.name} editing={editing === b.id} onEdit={() => setEditing(b.id)} onDone={(name) => { setEditing(""); rename(b, name); }} />
+                <BoardName fixed={!manages(b)} name={b.name} editing={editing === b.id} onEdit={() => setEditing(b.id)} onDone={(name) => { setEditing(""); rename(b, name); }} />
                 {boardMenu(b, () => setEditing(b.id))}
               </div>
-              <p className="hint sheet-note"><span>Edited {ago(b.updated)}{b.folder !== folder && `, in ${b.folder || "no folder"}`}</span><Badges board={b} /></p>
+              <p className="hint sheet-note"><span>{byline(b)}{byline(b) ? "edited" : "Edited"} {ago(b.updated)}{b.folder !== folder && `, in ${b.folder || "no folder"}`}</span><Badges board={b} /></p>
             </li>
           ))}
         </ul>
@@ -160,8 +160,9 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
 }
 
 // Click to rename. Enter or clicking away saves, Escape cancels.
-function BoardName({ name, editing, onEdit, onDone }: { name: string; editing: boolean; onEdit: () => void; onDone: (name: string) => void }) {
+function BoardName({ name, fixed, editing, onEdit, onDone }: { name: string; fixed: boolean; editing: boolean; onEdit: () => void; onDone: (name: string) => void }) {
   const refocus = useRef(false); // finished with the keyboard: keep focus here
+  if (fixed) return <span className="sheet-name" title={name}><span>{name}</span></span>;
   if (!editing) return (
     <button className="sheet-name" title={`${name}\nClick to rename`} aria-label={`Rename ${name}`} onClick={onEdit}
       ref={(el) => { if (el && refocus.current) { refocus.current = false; el.focus(); } }}><span>{name}</span></button>

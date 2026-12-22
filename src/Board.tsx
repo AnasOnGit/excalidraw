@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
-import { Excalidraw, reconcileElements, CaptureUpdateAction, loadFromBlob, useHandleLibrary } from "@excalidraw/excalidraw";
+import { useEffect, useRef, useState, type RefObject, type ReactNode } from "react";
+import { Excalidraw, reconcileElements, CaptureUpdateAction, loadFromBlob, useDevice, useHandleLibrary } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { api, openBoard, takePendingFile } from "./api";
@@ -56,10 +56,17 @@ export function useWheelZoom(xapi: ExcalidrawImperativeAPI | null, wrapper: RefO
   }, [xapi]);
 }
 
-export function Board({ boardId, username, shareToken, view = false }: Props) {
+// On phones Excalidraw leaves out its top right corner while a board is view only
+function PhoneOnly({ children }: { children: ReactNode }) {
+  return useDevice().editor.isMobile ? children : null;
+}
+
+export function Board({ boardId, username, shareToken, view: viewLink = false }: Props) {
   const library = boardId ? accountLibrary : guestLibrary;
   const [xapi, setXapi] = useState<ExcalidrawImperativeAPI | null>(null);
-  const [info, setInfo] = useState<{ name: string; expires?: number; owner?: boolean } | null>(null);
+  const [info, setInfo] = useState<{ name: string; expires?: number; owner?: boolean; edit?: boolean | number; locked?: number; own?: boolean; workspace?: string; workspaceName?: string; private?: boolean } | null>(null);
+  const canEdit = !viewLink && !!(info?.edit ?? true); // may draw and comment
+  const view = !canEdit || !!info?.locked;
   const [theme, setTheme] = useTheme();
   const [lang, setLang] = useLanguage();
   const [newExpiry, setNewExpiry] = useState(0); // the owner changed when this link ends
@@ -78,6 +85,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   // Edits the server hasn't stored yet, kept in this browser too: closing the tab offline or a server restart can't lose them.
   // They are merged by element version when the board is next opened, so an old copy never undoes newer work.
   const draftKey = draftName(boardId, shareToken);
+  const opened = useRef(false); // the drawing has been shown, so reconnecting keeps the view where it is
   const live = useRef(false); // others are on the board
   const [others, setOthers] = useState(false); // the same, for display
   const lastSave = useRef(0); // when we last asked the server to save
@@ -193,12 +201,13 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
     }, 50);
   };
   const save = () => {
-    if (view || ws.current?.readyState !== WebSocket.OPEN) return;
+    if (view || ws.current?.readyState !== WebSocket.OPEN) return false;
     sync(true);
     syncFiles(true);
     lastSave.current = Date.now();
     setSaveState("saving");
     ws.current.send(JSON.stringify({ type: "save" }));
+    return true;
   };
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -207,9 +216,8 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   useEffect(() => {
     if (!boardId) return;
     const mine = () => new Promise<void>((done) => {
-      if (ws.current?.readyState !== WebSocket.OPEN) return done();
       whenSaved.current = done;
-      saveRef.current();
+      if (!saveRef.current()) return done();
       setTimeout(done, 5000);
     });
     openBoard.save = mine;
@@ -286,7 +294,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
       if (!first || stopped) return; // connected after all
       const merged = new Map((kept ?? []).map((e) => [e.id, e]));
       for (const e of merged.values()) known.current.set(e.id, { ...e });
-      for (const [id, { e }] of draft.current!) if (!(merged.get(id)?.version > e.version)) merged.set(id, e);
+      if (!view) for (const [id, { e }] of draft.current!) if (!(merged.get(id)?.version > e.version)) merged.set(id, e);
       if (!kept && !merged.size) xapi.setToast({ message: "This board hasn't been opened on this device before, so what's on it will show once you're online.", duration: 10_000 });
       xapi.updateScene({ elements: [...merged.values()], captureUpdate: CaptureUpdateAction.NEVER });
       xapi.scrollToContent(undefined, { fitToContent: true });
@@ -296,7 +304,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
     // Offline or server restarting: keep trying. Told no (link cancelled, signed out...): stop and say so.
     const retry = () => {
       if (stopped) return;
-      api(infoUrl).then(() => !stopped && connect(), (e) => {
+      api(infoUrl).then((i) => { if (stopped) return; if (i.edit === info.edit && i.locked === info.locked) connect(); else setInfo(i); }, (e) => {
         if (stopped) return;
         if (e.status >= 400 && e.status < 500) setEnded(e.message);
         else setTimeout(retry, 2000);
@@ -328,13 +336,16 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
             writeDraft();
           }
           const scene = xapi.getSceneElementsIncludingDeleted();
-          const drawn = new Set(scene.map((e) => e.id));
-          const local = first ? [...scene, ...[...draft.current!.values()].map((d) => d.e).filter((e) => !drawn.has(e.id))] : scene;
-          const elements = reconcileElements(local as any, msg.elements, xapi.getAppState());
+          const newest = new Map<string, any>(scene.map((e) => [e.id, e]));
+          if (first) for (const [id, { e }] of draft.current!) if (!(newest.get(id)?.version >= e.version)) newest.set(id, e);
+          const local = [...newest.values()];
+          // Someone who can only look sees exactly what the server has, not edits that are still waiting in this browser
+          const elements = view && msg.full ? msg.elements : reconcileElements(local as any, msg.elements, xapi.getAppState());
           xapi.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
           if (first) {
             first = false;
-            if (!shown) xapi.scrollToContent(undefined, { fitToContent: true });
+            if (!shown && !opened.current) xapi.scrollToContent(undefined, { fitToContent: true });
+            opened.current = true;
             const file = boardId && takePendingFile();
             if (file) await openFile(file);
           }
@@ -371,6 +382,10 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
           setCommentsRevision((n) => n + 1);
         } else if (msg.type === "expires") {
           setNewExpiry(msg.expires);
+        } else if (msg.type === "access") { // locked, unlocked, moved or a new role: ask what we may do now, then reconnect
+          sync();
+          api(infoUrl).then((i) => { if (!stopped) setInfo(i); dispatchEvent(new Event("boardaccess"));
+            if ((i.locked || !i.edit) && draft.current?.size) xapi.setToast({ message: "This board is view only now. Your unsaved changes are kept in this browser and come back when you can draw here again.", closable: true, duration: 10000 }); }, (e) => !stopped && e.status && setEnded(e.message)); // offline: the closed connection retries
         } else if (msg.type === "ended") {
           sync(); // keep the last edits in this browser while the drawing still exists
           setEnded(msg.reason);
@@ -409,6 +424,18 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
 
   if (ended) return <main className="welcome"><section><h1>{ended}</h1>{boardId ? <a className="button" href={/Trash/.test(ended) ? "#trash" : "#"}>{/Trash/.test(ended) ? "Open Trash" : "Go to your boards"}</a> : <p className="hint">Ask the person who sent it for a new link.</p>}</section></main>;
 
+  const bar = (
+    <div className="board-bar">
+      {!view && <button className={"save " + saveState} onClick={save} disabled={saveState !== "unsaved" && saveState !== "failed"}
+        title={SAVE_LABEL[saveState] + (saveState === "offline" ? "" : others ? ". Saves by itself every 30 seconds and when you leave." : ". Changes are kept in this browser until you save or leave.")} aria-live="polite"><Icon name={saveState} /><span className="sr-only">{SAVE_LABEL[saveState]}</span></button>}
+      {info?.locked ? <button title={info.own ? "Locked, so nobody can draw here. Click to unlock." : "Locked, so nobody can draw here"} aria-label={info.own ? "Unlock board" : "Board is locked"} disabled={!info.own}
+        onClick={() => api(infoUrl, { locked: false }, "PATCH").catch((e) => xapi?.setToast({ message: e.message }))}><Icon name="lock" /></button>
+        : boardId && !canEdit && <button disabled title="You can only view this board" aria-label="You can only view this board"><Icon name="eye" /></button>}
+      <button title="Comments" aria-label="Comments" aria-expanded={commentsOpen} onClick={() => setCommentsOpen(!commentsOpen)}><Icon name="comment" /></button>
+      {boardId && canEdit && <button className="primary" title="Share" aria-label="Share" onClick={() => { save(); setSharing(true); }}><Icon name="share" /></button>}
+    </div>
+  );
+
   return (
     <div ref={wrapper} className="editor">
       {info?.expires && (
@@ -425,21 +452,15 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
         name={info?.name}
         onChange={(_, appState) => { setTheme(appState.theme); queueSync(); }}
         onPointerUpdate={({ pointer, button }) => { if (!view) sendPointer({ pointer, button }); }}
-        renderTopRightUI={() => (
-          <div className="board-bar">
-            {!view && <button className={"save " + saveState} onClick={save} disabled={saveState !== "unsaved" && saveState !== "failed"}
-              title={SAVE_LABEL[saveState] + (saveState === "offline" ? "" : others ? ". Saves by itself every 30 seconds and when you leave." : ". Changes are kept in this browser until you save or leave.")} aria-live="polite"><Icon name={saveState} /><span className="sr-only">{SAVE_LABEL[saveState]}</span></button>}
-            <button title="Comments" aria-label="Comments" aria-expanded={commentsOpen} onClick={() => setCommentsOpen(!commentsOpen)}><Icon name="comment" /></button>
-            {boardId && <button className="primary" title="Share" aria-label="Share" onClick={() => { save(); setSharing(true); }}><Icon name="share" /></button>}
-          </div>
-        )}
+        renderTopRightUI={() => bar}
       >
         <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={boardId ? toggleBoards : undefined} />
+        {view && <PhoneOnly>{bar}</PhoneOnly>}
       </Excalidraw>
       {!boardId && <HomeLink href="#" label="Home" />}
       {presentation}
-      {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={!view} panel={commentsOpen} onPanel={setCommentsOpen} />}
-      {sharing && boardId && <ShareDialog boardId={boardId} name={info?.name ?? "board"} owner={!!info?.owner} onClose={() => setSharing(false)} />}
+      {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={canEdit} panel={commentsOpen} onPanel={setCommentsOpen} />}
+      {sharing && boardId && <ShareDialog boardId={boardId} name={info?.name ?? "board"} owner={!!info?.owner} members={info?.workspace ? (info.private ? "Only you" : `Members of ${info.workspaceName}`) : undefined} onClose={() => setSharing(false)} />}
     </div>
   );
 }

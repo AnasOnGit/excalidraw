@@ -5,13 +5,17 @@ import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 import { Menu } from "./Menu";
 import { ShareDialog } from "./Share";
+import { WorkspaceDialog, WorkspaceMenu, inWorkspace, setWorkspace, useWorkspace, type Team } from "./workspaces";
 import { remember } from "./offline";
 
 // What the boards page and the sidebar share: the lists, the menus of a board and a folder, and their dialogs
 
-export type BoardItem = { id: string; name: string; created: number; updated: number; folder: string; pinned: number; shared: number };
-export type Folder = { name: string; emoji: string };
-type Open = { kind: "new"; folder: string } | { kind: "newFolder" } | { kind: "move" | "share" | "rename"; board: BoardItem } | { kind: "editFolder"; folder: Folder } | null;
+// A folder's key is its name, with a space in front for a private folder: names never start with one, and a workspace can have both
+export type BoardItem = { id: string; name: string; created: number; updated: number; folder: string; pinned: number; shared: number; locked: number; private: number; mine: number; author: string };
+export type Folder = { key: string; name: string; emoji: string; private: number };
+const keyOf = (name: string, priv: unknown) => (priv && name ? " " + name : name);
+const place = (key: string) => ({ folder: key.trim(), private: key.startsWith(" ") }); // what the server calls it
+type Open = { kind: "new"; folder: string } | { kind: "newFolder" } | { kind: "move" | "share" | "rename"; board: BoardItem } | { kind: "editFolder"; folder: Folder } | { kind: "newTeam" | "team" } | null;
 
 const BOARD_DRAG = "application/x-board"; // a board being dragged
 const EMOJIS = ["⭐", "🚀", "💡", "🎨", "📐", "🗺️", "📚", "🧪", "🛠️", "💼", "🏠", "❤️", "🔥", "🎯", "🌱"];
@@ -31,6 +35,7 @@ export function ago(t: number) {
 export const Badges = ({ board }: { board: BoardItem }) => (
   <span className="badges">
     {!!board.pinned && <span title="Pinned"><Icon name="pin" /><span className="sr-only">Pinned</span></span>}
+    {!!board.locked && <span title="Locked"><Icon name="lock" /><span className="sr-only">Locked</span></span>}
     {!!board.shared && <span title="Has an active share link"><Icon name="link" /><span className="sr-only">Has an active share link</span></span>}
   </span>
 );
@@ -39,10 +44,16 @@ export type Sort = "updated" | "name" | "created";
 export const sortBoards = (boards: BoardItem[], by: Sort = "updated") =>
   [...boards].sort((a, b) => b.pinned - a.pinned || (by === "name" ? a.name.localeCompare(b.name, undefined, { numeric: true }) : b[by] - a[by]));
 
-// onFolder: a folder was renamed, or removed (""), and the page may be showing it
-export function useBoards({ current, onFolder }: { current?: string; onFolder: (from: string, to: string) => void }) {
-  const [boards, setBoards] = useState<BoardItem[] | null>(null);
-  const [folders, setFolders] = useState<Folder[] | null>(null);
+// onFolder: a folder was renamed, or removed (""), and the page may be showing it. From null: another workspace, so whichever it shows
+export function useBoards({ current, onFolder }: { current?: string; onFolder: (from: string | null, to: string) => void }) {
+  const workspace = useWorkspace();
+  const [lists, setLists] = useState<{ of: string; boards: BoardItem[]; folders: Folder[] } | null>(null);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const { boards, folders } = lists?.of === workspace ? lists : { boards: null, folders: null }; // not those of the workspace just left
+  const team = teams.find((t) => t.id === workspace);
+  const canAdd = !workspace || (!!team && team.role !== "viewer");
+  const manages = (b: BoardItem) => canAdd || !!b.private;
+  const owns = (b: BoardItem) => !workspace || !!b.private || team?.role === "owner" || (canAdd && !!b.mine);
   const [error, setError] = useState("");
   const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
   const [open, setOpen] = useState<Open>(null);
@@ -54,20 +65,28 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
     return () => clearTimeout(t);
   }, [note]);
 
-  const load = () => Promise.all([api("/api/boards"), api("/api/folders")]).then(([b, f]) => {
-    setBoards(b);
-    // A copy kept from before folders had emoji is a list of names
-    setFolders(f.map((x: Folder | string) => (typeof x === "string" ? { name: x, emoji: "" } : x)).sort((x: Folder, y: Folder) => x.name.localeCompare(y.name)));
-    for (const { id, name } of b) remember(`/api/boards/${id}`, { id, name, owner: true });
-  }, (e) => setError(e.message));
+  const load = () => Promise.all([api(inWorkspace("/api/boards", workspace)), api(inWorkspace("/api/folders", workspace)), api("/api/workspaces")]).then(([b, f, t]: [BoardItem[], Folder[], Team[]]) => {
+    const role = t.find((x) => x.id === workspace)?.role ?? "owner";
+    const items = b.map((x) => ({ ...x, folder: keyOf(x.folder, x.private) }));
+    setLists({ of: workspace, boards: items, folders: f.map((x) => ({ ...x, key: keyOf(x.name, x.private) })).sort((x, y) => x.name.localeCompare(y.name)) });
+    setTeams(t);
+    // What the server answers for each board, so it opens offline too
+    for (const x of b) {
+      const edit = role !== "viewer" || !!x.private;
+      remember(`/api/boards/${x.id}`, { id: x.id, name: x.name, owner: edit, edit, locked: x.locked, own: role === "owner" || !!x.private || (edit && !!x.mine), workspace, workspaceName: t.find((y) => y.id === workspace)?.name, private: !!x.private });
+    }
+  }, (e) => {
+    if (workspace && e.status === 403) setWorkspace(""); // no longer a member
+    else setError(e.message);
+  });
 
   const run = (what: string, job: () => Promise<unknown>) => {
     setError("");
     return job().catch((e) => setError(`${what}: ${e.message}`));
   };
-  const change = (id: string, patch: Partial<BoardItem>) => setBoards((all) => all && all.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+  const change = (id: string, patch: Partial<BoardItem>) => setLists((all) => all && { ...all, boards: all.boards.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
   // Shown right away, and put back if the server says no
-  const patch = (board: BoardItem, to: Partial<Pick<BoardItem, "name" | "pinned">>) => {
+  const patch = (board: BoardItem, to: Partial<Pick<BoardItem, "name" | "pinned" | "locked">>) => {
     change(board.id, to);
     return run(`“${board.name}” wasn't changed`, () => api(`/api/boards/${board.id}`, to, "PATCH").catch((e) => { change(board.id, board); throw e; }));
   };
@@ -76,13 +95,20 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
     return name && name !== board.name ? patch(board, { name }) : Promise.resolve();
   };
   const create = async (name: string, folder: string, file?: File) => {
-    const b = await api("/api/boards", { name, folder });
+    const b = await api("/api/boards", { name, workspace, ...place(folder) });
     setPendingFile(file ?? null);
     setOpen(null);
     location.hash = "board=" + b.id;
     load(); // so the copy kept for offline has it too
   };
-  const move = async (board: BoardItem, folder: string) => { await api(`/api/boards/${board.id}`, { folder }, "PATCH"); await load(); };
+  const move = async (board: BoardItem, folder: string, to = workspace) => {
+    if (team && to === workspace && board.private && !folder.startsWith(" ") && !confirm(`Everyone in “${team.name}” will be able to open “${board.name}”. Move it?`)) return;
+    if (board.id === current) await openBoard.save();
+    await api(`/api/boards/${board.id}`, { workspace: to, ...place(folder) }, "PATCH");
+    await load();
+    if (to !== workspace) setNote({ text: `Moved “${board.name}” to ${teams.find((t) => t.id === to)?.name ?? "Personal"}` });
+  };
+  const lock = async (board: BoardItem) => { if (board.id === current) await openBoard.save(); await patch(board, { locked: board.locked ? 0 : 1 }); };
   const duplicate = (board: BoardItem) => run(`“${board.name}” wasn't duplicated`, async () => {
     if (board.id === current) await openBoard.save();
     const { name } = await api(`/api/boards/${board.id}/duplicate`, {});
@@ -96,21 +122,22 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
     await load();
     setNote({ text: `Moved “${board.name}” to Trash`, undo: () => { setNote(null); run(`“${board.name}” wasn't restored`, async () => { await api(`/api/trash/${board.id}`, {}); await load(); }); } });
   });
-  const saveFolder = async (from: Folder | null, name: string, emoji: string) => {
-    if (name !== from?.name && folders?.some((f) => f.name === name)) throw new Error("You already have a folder with that name");
-    await (from ? api("/api/folders", { from: from.name, to: name, emoji }, "PATCH") : api("/api/folders", { name, emoji }));
+  const saveFolder = async (from: Folder | null, name: string, emoji: string, priv: boolean) => {
+    const key = keyOf(name, priv);
+    if (key !== from?.key && folders?.some((f) => f.key === key)) throw new Error("There is already a folder with that name");
+    await (from ? api("/api/folders", { workspace, private: priv, from: from.name, to: name, emoji }, "PATCH") : api("/api/folders", { workspace, private: priv, name, emoji }));
     await load();
     setOpen(null);
-    if (from) onFolder(from.name, name);
+    if (from) onFolder(from.key, key);
   };
   const removeFolder = (f: Folder) => run(`“${f.name}” wasn't removed`, async () => {
-    await api("/api/folders", { from: f.name, to: "" }, "PATCH");
+    await api("/api/folders", { workspace, private: !!f.private, from: f.name, to: "" }, "PATCH");
     await load();
-    onFolder(f.name, "");
+    onFolder(f.key, "");
   });
 
   const dragBoard = (b: BoardItem) => ({
-    draggable: true,
+    draggable: manages(b),
     onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData(BOARD_DRAG, b.id); e.dataTransfer.effectAllowed = "move"; },
   });
   const dropTarget = (to: string) => ({
@@ -127,17 +154,18 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
     },
   });
 
-  const boardMenu = (b: BoardItem, onRename = () => setOpen({ kind: "rename", board: b })) => (
+  const boardMenu = (b: BoardItem, onRename = () => setOpen({ kind: "rename", board: b })) => manages(b) && (
     <Menu label={`Actions for ${b.name}`} icon="dots">
       <button onClick={() => patch(b, { pinned: b.pinned ? 0 : 1 })}><Icon name="pin" />{b.pinned ? "Unpin" : "Pin to top"}</button>
       <button onClick={async () => { if (b.id === current) await openBoard.save(); setOpen({ kind: "share", board: b }); }}><Icon name="share" />Share</button>
       <button onClick={onRename}><Icon name="edit" />Rename</button>
       <button onClick={() => duplicate(b)}><Icon name="copy" />Duplicate</button>
-      <button onClick={() => setOpen({ kind: "move", board: b })}><Icon name="folder" />Move to folder</button>
-      <button className="danger" onClick={() => trash(b)}><Icon name="trash" />Move to Trash</button>
+      <button onClick={() => setOpen({ kind: "move", board: b })}><Icon name="folder" />Move</button>
+      {owns(b) && <button onClick={() => lock(b)}><Icon name={b.locked ? "unlock" : "lock"} />{b.locked ? "Unlock" : "Lock"}</button>}
+      {(!b.locked || owns(b)) && <button className="danger" onClick={() => trash(b)}><Icon name="trash" />Move to Trash</button>}
     </Menu>
   );
-  const folderMenu = (f: Folder) => (
+  const folderMenu = (f: Folder) => (canAdd || !!f.private) && (
     <Menu label={`Actions for folder ${f.name}`} icon="dots">
       <button onClick={() => setOpen({ kind: "editFolder", folder: f })}><Icon name="edit" />Edit name and icon</button>
       <button onClick={() => removeFolder(f)}><Icon name="trash" />Remove folder, keep boards</button>
@@ -155,7 +183,16 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
       )}
       {(open?.kind === "newFolder" || editing) && (
         <NameDialog title={editing ? "Edit folder" : "New folder"} label="Folder name" initial={editing?.name ?? ""} action={editing ? "Save folder" : "Create folder"} max={60}
-          onClose={() => setOpen(null)} onSave={(name, form) => saveFolder(editing, name, String(form.get("emoji")))}>
+          onClose={() => setOpen(null)} onSave={(name, form) => saveFolder(editing, name, String(form.get("emoji")), editing ? !!editing.private : form.get("who") === "me")}>
+          {team && !editing && (
+            <fieldset className="who">
+              <legend>Who can see it</legend>
+              <div className="segments">
+                <label><input type="radio" name="who" value="all" defaultChecked /><Icon name="people" />Everyone here</label>
+                <label><input type="radio" name="who" value="me" /><Icon name="person" />Only you</label>
+              </div>
+            </fieldset>
+          )}
           <fieldset className="emojis">
             <legend>Icon</legend>
             {["", ...EMOJIS, ...(editing?.emoji && !EMOJIS.includes(editing.emoji) ? [editing.emoji] : [])].map((e) => (
@@ -164,8 +201,14 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
           </fieldset>
         </NameDialog>
       )}
-      {open?.kind === "share" && <ShareDialog boardId={open.board.id} name={open.board.name} owner onClose={() => { setOpen(null); load(); }} />}
-      {open?.kind === "move" && <MoveDialog board={open.board} folders={folders ?? []} onClose={() => setOpen(null)} onMove={(to) => move(open.board, to)} />}
+      {open?.kind === "share" && <ShareDialog boardId={open.board.id} name={open.board.name} owner members={team && (open.board.private ? "Only you" : `Members of ${team.name}`)} onClose={() => { setOpen(null); load(); }} />}
+      {open?.kind === "move" && <MoveDialog board={open.board} folders={(folders ?? []).filter((f) => !f.private || open.board.mine)} everyone={team?.name}
+        places={open.board.mine ? [{ id: "", name: "Personal", role: "owner" as const }, ...teams].filter((t) => t.id !== workspace && t.role !== "viewer") : []} onClose={() => setOpen(null)} onMove={(to, place) => move(open.board, to, place)} />}
+      {open?.kind === "newTeam" && (
+        <NameDialog title="New workspace" label="Workspace name" initial="" action="Create workspace" max={60} note="Boards and folders in it are shared with the people you invite." onClose={() => setOpen(null)}
+          onSave={async (name) => { const { id } = await api("/api/workspaces", { name }); setTeams((all) => [...all, { id, name, role: "owner" }]); onFolder(null, ""); setWorkspace(id); setOpen({ kind: "team" }); }} />
+      )}
+      {open?.kind === "team" && team && <WorkspaceDialog key={team.id} team={team} onChange={load} onClose={() => setOpen(null)} />}
     </>
   );
   const messages = (
@@ -174,7 +217,9 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
       {note && <p className="note" role="status"><span>{note.text}</span>{note.undo && <button className="link" onClick={note.undo}>Undo</button>}</p>}
     </>
   );
-  return { boards, folders, load, change, rename, create, dragBoard, dropTarget, boardMenu, folderMenu, dialogs, messages, setOpen, setError };
+  const switcher = <WorkspaceMenu teams={teams} workspace={workspace} onSwitch={() => onFolder(null, "")} onNew={() => setOpen({ kind: "newTeam" })} onManage={() => setOpen({ kind: "team" })} />;
+  const byline = (b: BoardItem) => (team && !b.private ? `${b.mine ? "You" : b.author}, ` : "");
+  return { workspace, canAdd, manages, switcher, byline, boards, folders, load, change, rename, create, dragBoard, dropTarget, boardMenu, folderMenu, dialogs, messages, setOpen, setError };
 }
 
 export function NameDialog({ title, label, initial, action, note, max, children, onSave, onClose }: {
@@ -205,21 +250,21 @@ export function NameDialog({ title, label, initial, action, note, max, children,
 }
 
 // Pick a folder to move there right away, or name a new one
-function MoveDialog({ board, folders, onMove, onClose }: { board: BoardItem; folders: Folder[]; onMove: (folder: string) => Promise<void>; onClose: () => void }) {
+function MoveDialog({ board, folders, everyone, places, onMove, onClose }: { board: BoardItem; folders: Folder[]; everyone?: string; places: Team[]; onMove: (folder: string, workspace?: string) => Promise<void>; onClose: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const move = async (to: string) => {
-    if (to === board.folder) return onClose();
+  const move = async (to: string, workspace?: string) => {
+    if (to === board.folder && workspace === undefined) return onClose();
     setBusy(true);
-    try { await onMove(to); onClose(); } catch (x: any) { setError(x.message); setBusy(false); }
+    try { await onMove(to, workspace); onClose(); } catch (x: any) { setError(x.message); setBusy(false); }
   };
   return (
     <Dialog title={`Move “${board.name}”`} onClose={onClose}>
       {folders.length > 0 && (
         <ul className="choices">
-          {[{ name: "", emoji: "" }, ...folders].map(({ name: f, emoji }) => (
+          {[{ key: "", name: "", emoji: "", private: 0 }, ...folders].map(({ key: f, name, emoji, private: priv }) => (
             <li key={f}><button disabled={busy} aria-current={f === board.folder || undefined} onClick={() => move(f)}>
-              {emoji ? <Emoji>{emoji}</Emoji> : <Icon name={f ? "folder" : "close"} />}<span>{f || "No folder"}</span>{f === board.folder && <Icon name="check" />}
+              {emoji ? <Emoji>{emoji}</Emoji> : <Icon name={f ? "folder" : "close"} />}<span>{name || "No folder"}{everyone && !!priv && <small>Only you</small>}</span>{f === board.folder && <Icon name="check" />}
             </button></li>
           ))}
         </ul>
@@ -229,6 +274,14 @@ function MoveDialog({ board, folders, onMove, onClose }: { board: BoardItem; fol
         <div className="row"><input id="new-folder" name="name" maxLength={60} required placeholder="Folder name" /><button className="primary" disabled={busy}>Create and move</button></div>
         {error && <p className="error" role="alert">{error}</p>}
       </form>
+      {places.length > 0 && (
+        <section>
+          <h3>Another workspace</h3>
+          <ul className="choices">
+            {places.map((t) => <li key={t.id}><button disabled={busy} onClick={() => move("", t.id)}><Icon name={t.id ? "people" : "person"} /><span>{t.name}</span></button></li>)}
+          </ul>
+        </section>
+      )}
     </Dialog>
   );
 }

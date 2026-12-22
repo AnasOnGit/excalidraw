@@ -63,26 +63,67 @@ async function readCreds(req: Request) {
 }
 
 // Forward a websocket to the board's room. Mode/expiry headers are always overwritten here, never taken from the client.
-function toRoom(req: Request, boardId: string, mode: "edit" | "view", expires = 0, share = "") {
+function toRoom(req: Request, boardId: string, mode: "edit" | "view", { expires = 0, share = "", user = "" }) {
   const headers = new Headers(req.headers);
   headers.set("X-Board", boardId);
   headers.set("X-Mode", mode);
   headers.set("X-Expires", String(expires));
   headers.set("X-Share", share);
+  headers.set("X-User", user);
   return rooms().getByName(boardId).fetch(new Request(req.url, { headers }));
 }
 
-// Boards in Trash can't be opened by anyone until they are restored
-const findBoard = (id: string) =>
-  db().prepare("SELECT id, name, owner_id, folder, pinned FROM boards WHERE id = ? AND deleted = 0").bind(id)
-    .first<{ id: string; name: string; owner_id: string; folder: string; pinned: number }>();
+// ---------- who may do what ----------
+type User = { id: string; email: string; name: string };
+type Role = "owner" | "editor" | "viewer";
+type BoardRow = { id: string; name: string; owner_id: string; space: string; folder: string; pinned: number; locked: number; deleted: number; role: Role | null; workspace: string | null };
+// edit: draw and comment. manage: rename, move, share, trash. own: lock, delete for good, delete anyone's comments.
+type Rights = { edit: boolean; manage: boolean; own: boolean };
+
+const teamOf = (space: string) => (space.startsWith("w-") ? space.slice(0, 38) : ""); // see boards.space in schema.ts
+
+function rightsOn(b: BoardRow, userId: string): Rights | null {
+  const all = { edit: true, manage: true, own: true };
+  if (b.space === userId) return all;
+  if (!teamOf(b.space)) return { edit: true, manage: false, own: false }; // someone's personal board: anyone signed in who has its link
+  if (!b.role) return null;
+  if (b.space !== teamOf(b.space)) return b.space.endsWith(":" + userId) ? all : null; // private, even to the workspace's owners
+  const edit = b.role !== "viewer";
+  return { edit, manage: edit, own: b.role === "owner" || (edit && b.owner_id === userId) };
+}
+
+// The board with this person's rights on it, or the answer that says why not
+async function boardFor(user: User, id: string, { trashed = false } = {}): Promise<(BoardRow & Rights) | Response> {
+  const b = await db().prepare("SELECT b.id, b.name, b.owner_id, b.space, b.folder, b.pinned, b.locked, b.deleted, m.role, w.name AS workspace FROM boards b LEFT JOIN members m ON m.workspace_id = substr(b.space, 1, 38) AND m.user_id = ? LEFT JOIN workspaces w ON w.id = m.workspace_id WHERE b.id = ?")
+    .bind(user.id, id).first<BoardRow>();
+  if (!b) return err(404, "Board not found");
+  const rights = rightsOn(b, user.id);
+  if (!rights) return err(403, "You don't have access to this board");
+  if (b.deleted && !trashed) return err(410, "This board is in Trash");
+  return { ...b, ...rights };
+}
+
+const roleIn = async (workspace: string, userId: string) =>
+  (await db().prepare("SELECT role FROM members WHERE workspace_id = ? AND user_id = ?").bind(workspace, userId).first<{ role: Role }>())?.role;
+
+// Where boards and folders go. No workspace means the person's own boards.
+async function spaceFor(user: User, workspace: unknown, priv: unknown, write = true): Promise<string | Response> {
+  if (!workspace) return user.id;
+  const role = await roleIn(String(workspace), user.id);
+  if (!role) return err(403, "You're not in this workspace");
+  if (write && role === "viewer") return err(403, "You can only view this workspace");
+  return priv === true ? `${workspace}:${user.id}` : String(workspace);
+}
+
+// People connected to these boards look up again what they may do, or lose access
+const refreshRooms = (ids: string[], userId = "") => Promise.all(ids.map((id) => rooms().getByName(id).refresh(userId)));
 
 const EMOJI = /^(\p{Extended_Pictographic}|\p{Regional_Indicator}).{0,14}$/u;
-const addFolder = (userId: string, name: string) => db().prepare("INSERT OR IGNORE INTO folders (owner_id, name) VALUES (?, ?)").bind(userId, name);
+const addFolder = (space: string, name: string) => db().prepare("INSERT OR IGNORE INTO folders (owner_id, name) VALUES (?, ?)").bind(space, name);
 
 const findShare = (token: string) =>
-  db().prepare("SELECT s.board_id, s.expires, s.edit FROM shares s JOIN boards b ON b.id = s.board_id WHERE s.token = ? AND s.expires > ? AND b.deleted = 0")
-    .bind(token, now()).first<{ board_id: string; expires: number; edit: number }>();
+  db().prepare("SELECT s.board_id, s.expires, s.edit, b.locked FROM shares s JOIN boards b ON b.id = s.board_id WHERE s.token = ? AND s.expires > ? AND b.deleted = 0")
+    .bind(token, now()).first<{ board_id: string; expires: number; edit: number; locked: number }>();
 
 // Callers must have checked that the requester can edit the board
 async function saveImage(req: Request, boardId: string, fileId: string) {
@@ -105,7 +146,7 @@ async function comments(req: Request, access: Access, user: { id: string; email:
     return json(results.map(({ user_id, ...c }) => ({ ...c, canDelete: owner || (!!user && user_id === user.id) })));
   };
   if (req.method === "GET" && !id) return list();
-  if (!edit) return err(403, "This link can't comment");
+  if (!edit) return err(403, "You can only view this board");
   const body = (await req.json().catch(() => ({}))) as any;
 
   if (req.method === "POST" && !id) {
@@ -139,6 +180,97 @@ async function comments(req: Request, access: Access, user: { id: string; email:
   return err(404, "Not found");
 }
 
+const NAME = "COALESCE(NULLIF(u.name, ''), substr(u.email, 1, instr(u.email, '@') - 1))"; // the same as profile()
+const KEEP_INVITE = 7 * DAY;
+
+// Workspaces: boards and folders shared by their members. Owners manage people; there is always at least one owner.
+async function workspaces(req: Request, path: string, user: User): Promise<Response> {
+  const method = req.method;
+  const body = (method === "POST" || method === "PATCH" ? await req.json().catch(() => ({})) : {}) as any;
+  const role = (["owner", "editor", "viewer"] as const).find((r) => r === body.role);
+  if (path === "/api/workspaces" && method === "GET") {
+    const { results } = await db().prepare("SELECT w.id, w.name, m.role FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? ORDER BY w.name COLLATE NOCASE").bind(user.id).all();
+    return json(results);
+  }
+  if (path === "/api/workspaces" && method === "POST") {
+    const id = "w-" + crypto.randomUUID(), name = cleanName(body.name, 60);
+    if (!name) return err(400, "Enter a name");
+    await db().batch([
+      db().prepare("INSERT INTO workspaces (id, name, created) VALUES (?, ?, ?)").bind(id, name, now()),
+      db().prepare("INSERT INTO members (workspace_id, user_id, role, joined) VALUES (?, ?, 'owner', ?)").bind(id, user.id, now()),
+    ]);
+    return json({ id, name });
+  }
+
+  const m = path.match(/^\/api\/workspaces\/(w-[\w-]{36})(?:\/(members|invites)(?:\/([\w-]{36,64}))?)?$/);
+  if (!m) return err(404, "Not found");
+  const [, id, part, which] = m;
+  const mine = await roleIn(id, user.id);
+  if (!mine) return err(403, "You're not in this workspace");
+  const owner = mine === "owner";
+
+  if (part === "members" && !which && method === "GET") {
+    const { results } = await db().prepare(`SELECT u.id, ${NAME} AS name, CASE WHEN ?2 OR u.id = ?3 THEN u.email END AS email, m.role, u.id = ?3 AS you FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ?1 ORDER BY m.joined`)
+      .bind(id, +owner, user.id).all();
+    return json(results);
+  }
+  const leaving = part === "members" && which === user.id && method === "DELETE";
+  if (!owner && !leaving) return err(403, "Only an owner can do that");
+
+  if (!part && method === "PATCH") {
+    const name = cleanName(body.name, 60);
+    if (!name) return err(400, "Enter a name");
+    await db().prepare("UPDATE workspaces SET name = ? WHERE id = ?").bind(name, id).run();
+    return json({ id, name });
+  }
+  if (!part && method === "DELETE") {
+    const [gone] = await db().batch([
+      db().prepare("DELETE FROM workspaces WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM boards WHERE space = ?1)").bind(id),
+      // The rest only happens once the workspace is gone. Private boards go to the personal boards of whoever made them.
+      db().prepare("INSERT OR IGNORE INTO folders (owner_id, name, emoji) SELECT substr(owner_id, 40), name, emoji FROM folders WHERE owner_id > ?1 || ':' AND owner_id < ?1 || ';' AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)").bind(id),
+      db().prepare("DELETE FROM folders WHERE owner_id >= ?1 AND owner_id < ?1 || ';' AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)").bind(id),
+      db().prepare("UPDATE boards SET space = owner_id WHERE space > ?1 || ':' AND space < ?1 || ';' AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)").bind(id),
+      db().prepare("DELETE FROM invites WHERE workspace_id = ?1 AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)").bind(id),
+      db().prepare("DELETE FROM members WHERE workspace_id = ?1 AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)").bind(id),
+    ]);
+    return gone.meta.changes ? json({}) : err(409, "Move its boards somewhere else or delete them first, and empty its Trash");
+  }
+
+  if (part === "members" && which && (method === "DELETE" || (method === "PATCH" && role))) {
+    const keepsOwner = "NOT (role = 'owner' AND (SELECT COUNT(*) FROM members WHERE workspace_id = ?1 AND role = 'owner') = 1)";
+    const change = role
+      ? db().prepare(`UPDATE members SET role = ?3 WHERE workspace_id = ?1 AND user_id = ?2 AND (?3 = 'owner' OR ${keepsOwner})`).bind(id, which, role)
+      : db().prepare(`DELETE FROM members WHERE workspace_id = ?1 AND user_id = ?2 AND ${keepsOwner}`).bind(id, which);
+    const priv = `${id}:${which}`, left = "NOT EXISTS (SELECT 1 FROM members WHERE workspace_id = ? AND user_id = ?)";
+    const [done] = await db().batch([change, ...(role ? [] : [ // their private boards go with them
+      db().prepare(`INSERT OR IGNORE INTO folders (owner_id, name, emoji) SELECT ?, name, emoji FROM folders WHERE owner_id = ? AND ${left}`).bind(which, priv, id, which),
+      db().prepare(`DELETE FROM folders WHERE owner_id = ? AND ${left}`).bind(priv, id, which),
+      db().prepare(`UPDATE boards SET space = ? WHERE space = ? AND ${left}`).bind(which, priv, id, which),
+    ])]);
+    if (!done.meta.changes) return (await roleIn(id, which)) ? err(409, "A workspace needs an owner. Make someone else an owner first.") : err(404, "That person already left");
+    // ponytail: reaches the 900 boards edited last; a queue if a workspace outgrows that
+    const { results } = await db().prepare("SELECT id FROM boards WHERE space = ? AND deleted = 0 ORDER BY updated DESC LIMIT 900").bind(id).all<{ id: string }>();
+    await refreshRooms(results.map((b) => b.id), which);
+    return json({});
+  }
+
+  if (part === "invites" && !which && method === "GET") {
+    const { results } = await db().prepare("SELECT token, role, expires FROM invites WHERE workspace_id = ? AND expires > ? ORDER BY expires DESC").bind(id, now()).all();
+    return json(results);
+  }
+  if (part === "invites" && !which && method === "POST") {
+    if (!role || role === "owner") return err(400, "Pick what they can do");
+    const token = randomHex(), expires = now() + KEEP_INVITE;
+    await db().prepare("INSERT INTO invites (token, workspace_id, role, expires) VALUES (?, ?, ?, ?)").bind(token, id, role, expires).run();
+    return json({ token, role, expires });
+  }
+  if (part === "invites" && which && method === "DELETE") {
+    await db().prepare("DELETE FROM invites WHERE token = ? AND workspace_id = ?").bind(which, id).run();
+    return json({});
+  }
+  return err(404, "Not found");
+}
+
 let schemaReady: Promise<unknown> | undefined;
 
 // ---------- routes ----------
@@ -162,17 +294,17 @@ async function route(req: Request): Promise<Response> {
   if ((m = path.match(/^\/ws\/share\/([0-9a-f]{64})$/))) {
     const share = await findShare(m[1]);
     if (!share) return err(404, "Link expired or not found");
-    return toRoom(req, share.board_id, share.edit ? "edit" : "view", share.expires, m[1]);
+    return toRoom(req, share.board_id, share.edit && !share.locked ? "edit" : "view", { expires: share.expires, share: m[1] });
   }
 
   const user = await currentUser(req);
 
-  // Edit websocket: any signed-in user with the board link
   if ((m = path.match(/^\/ws\/board\/([\w-]{36})$/))) {
     if (req.headers.get("Origin") !== url.origin) return err(403, "Bad origin");
     if (!user) return err(401, "Sign in first");
-    if (!(await findBoard(m[1]))) return err(404, "Board not found");
-    return toRoom(req, m[1], "edit");
+    const board = await boardFor(user, m[1]);
+    if (board instanceof Response) return board;
+    return toRoom(req, m[1], board.edit && !board.locked ? "edit" : "view", { user: user.id });
   }
 
   if (path === "/api/signup" && method === "POST") {
@@ -205,7 +337,7 @@ async function route(req: Request): Promise<Response> {
   // Public: what a share link points at
   if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})$/)) && method === "GET") {
     const s = await db()
-      .prepare("SELECT b.name, s.expires, s.edit FROM shares s JOIN boards b ON b.id = s.board_id WHERE s.token = ? AND s.expires > ? AND b.deleted = 0")
+      .prepare("SELECT b.name, s.expires, s.edit, b.locked FROM shares s JOIN boards b ON b.id = s.board_id WHERE s.token = ? AND s.expires > ? AND b.deleted = 0")
       .bind(m[1], now())
       .first();
     return s ? json(s) : err(404, "This link has expired or doesn't exist");
@@ -214,7 +346,7 @@ async function route(req: Request): Promise<Response> {
   // Public: images on a shared board
   if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})\/files\/([\w-]{1,64})$/)) && (method === "GET" || method === "PUT")) {
     const s = await findShare(m[1]);
-    if (method === "PUT") return s?.edit ? saveImage(req, s.board_id, m[2]) : err(403, "This link can't edit");
+    if (method === "PUT") return s?.edit && !s.locked ? saveImage(req, s.board_id, m[2]) : err(403, "This link can't edit");
     const dataURL = s && (await rooms().getByName(s.board_id).getFile(m[2]));
     return dataURL ? json({ dataURL }) : err(404, "Image not found");
   }
@@ -225,8 +357,21 @@ async function route(req: Request): Promise<Response> {
     return comments(req, { boardId: s.board_id, edit: !!s.edit, owner: false }, user, m[2]);
   }
 
+  // Public: what an invitation is for
+  const invite = path.match(/^\/api\/invites\/([0-9a-f]{64})$/);
+  const invited = invite && await db().prepare("SELECT w.id, w.name, i.role FROM invites i JOIN workspaces w ON w.id = i.workspace_id WHERE i.token = ? AND i.expires > ?").bind(invite[1], now()).first<{ id: string; name: string; role: Role }>();
+  if (invite && !invited) return err(404, "This invitation has expired or was cancelled");
+  if (invited && method === "GET") return json(invited);
+
   if (!path.startsWith("/api/")) return err(404, "Not found");
   if (!user) return err(401, "Sign in first");
+
+  if (invited && method === "POST") { // someone already in keeps their role
+    await db().prepare("INSERT OR IGNORE INTO members (workspace_id, user_id, role, joined) VALUES (?, ?, ?, ?)").bind(invited.id, user.id, invited.role, now()).run();
+    return json({ id: invited.id });
+  }
+
+  if (path === "/api/workspaces" || path.startsWith("/api/workspaces/")) return workspaces(req, path, user);
 
   if (path === "/api/me" && method === "GET") return json(profile(user));
 
@@ -252,20 +397,23 @@ async function route(req: Request): Promise<Response> {
   }
 
   if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/files\/([\w-]{1,64})$/)) && (method === "GET" || method === "PUT")) {
-    if (!(await findBoard(m[1]))) return err(404, "Board not found");
-    if (method === "PUT") return saveImage(req, m[1], m[2]);
+    const board = await boardFor(user, m[1]);
+    if (board instanceof Response) return board;
+    if (method === "PUT") return board.edit && !board.locked ? saveImage(req, m[1], m[2]) : err(403, "You can't draw on this board");
     const dataURL = await rooms().getByName(m[1]).getFile(m[2]);
     return dataURL ? json({ dataURL }) : err(404, "Image not found");
   }
 
   if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/comments(?:\/([\w-]{36}))?$/))) {
-    const board = await findBoard(m[1]);
-    if (!board) return err(404, "Board not found");
-    return comments(req, { boardId: m[1], edit: true, owner: board.owner_id === user.id }, user, m[2]);
+    const board = await boardFor(user, m[1]);
+    if (board instanceof Response) return board;
+    return comments(req, { boardId: m[1], edit: board.edit, owner: board.own }, user, m[2]);
   }
 
   if (path === "/api/folders" && method === "GET") {
-    const { results } = await db().prepare("SELECT name, emoji FROM folders WHERE owner_id = ?").bind(user.id).all();
+    const space = await spaceFor(user, url.searchParams.get("workspace"), false, false);
+    if (space instanceof Response) return space;
+    const { results } = await db().prepare("SELECT name, emoji, owner_id = ?2 AS private FROM folders WHERE owner_id IN (?1, ?2)").bind(space, `${space}:${user.id}`).all();
     return json(results);
   }
 
@@ -274,9 +422,11 @@ async function route(req: Request): Promise<Response> {
     const name = cleanName(body.name, 60), emoji = cleanName(body.emoji, 16);
     if (!name) return err(400, "Enter a name");
     if (emoji && !EMOJI.test(emoji)) return err(400, "Pick an emoji");
+    const space = await spaceFor(user, body.workspace, body.private);
+    if (space instanceof Response) return space;
     await db().batch([
-      addFolder(user.id, name),
-      ...(emoji ? [db().prepare("UPDATE folders SET emoji = ? WHERE owner_id = ? AND name = ?").bind(emoji, user.id, name)] : []),
+      addFolder(space, name),
+      ...(emoji ? [db().prepare("UPDATE folders SET emoji = ? WHERE owner_id = ? AND name = ?").bind(emoji, space, name)] : []),
     ]);
     return json({ name, emoji });
   }
@@ -289,21 +439,29 @@ async function route(req: Request): Promise<Response> {
     const to = cleanName(body.to, 60);
     const emoji = body.emoji === undefined ? undefined : cleanName(body.emoji, 16);
     if (emoji && !EMOJI.test(emoji)) return err(400, "Pick an emoji");
+    const space = await spaceFor(user, body.workspace, body.private);
+    if (space instanceof Response) return space;
+    if (!to && space.includes(":") && (await db().prepare("SELECT 1 FROM boards WHERE space = ? AND folder = ? AND deleted = 0").bind(space, from).first()))
+      return err(409, "Move the boards out of this private folder first"); // without a folder they'd be neither private nor shared
     const setEmoji = db().prepare("UPDATE folders SET emoji = ? WHERE owner_id = ? AND name = ?");
     await db().batch([
-      ...(to ? [addFolder(user.id, to)] : []),
-      ...(to && to !== from ? [db().prepare("UPDATE folders SET emoji = COALESCE((SELECT emoji FROM folders WHERE owner_id = ?1 AND name = ?2), '') WHERE owner_id = ?1 AND name = ?3 AND emoji = ''").bind(user.id, from, to)] : []),
-      ...(to && emoji !== undefined ? [setEmoji.bind(emoji, user.id, to)] : []),
+      ...(to ? [addFolder(space, to)] : []),
+      ...(to && to !== from ? [db().prepare("UPDATE folders SET emoji = COALESCE((SELECT emoji FROM folders WHERE owner_id = ?1 AND name = ?2), '') WHERE owner_id = ?1 AND name = ?3 AND emoji = ''").bind(space, from, to)] : []),
+      ...(to && emoji !== undefined ? [setEmoji.bind(emoji, space, to)] : []),
       ...(to === from ? [] : [
-        db().prepare("UPDATE boards SET folder = ? WHERE owner_id = ? AND folder = ?").bind(to, user.id, from),
-        db().prepare("DELETE FROM folders WHERE owner_id = ? AND name = ?").bind(user.id, from),
+        db().prepare("UPDATE boards SET folder = ? WHERE owner_id = ? AND folder = ?").bind(to, space, from),
+        db().prepare("DELETE FROM folders WHERE owner_id = ? AND name = ?").bind(space, from),
       ]),
     ]);
     return json({});
   }
 
   if (path === "/api/boards" && method === "GET") {
-    const { results } = await db().prepare("SELECT id, name, created, folder, pinned, MAX(updated, created) AS updated, EXISTS (SELECT 1 FROM shares WHERE board_id = boards.id AND expires > ?) AS shared FROM boards WHERE owner_id = ? AND deleted = 0 ORDER BY created DESC").bind(now(), user.id).all();
+    const space = await spaceFor(user, url.searchParams.get("workspace"), false, false);
+    if (space instanceof Response) return space;
+    const { results } = await db().prepare(`SELECT b.id, b.name, b.created, b.folder, b.pinned, b.locked, MAX(b.updated, b.created) AS updated, b.space = ?2 AS private, b.owner_id = ?3 AS mine, ${NAME} AS author,
+      EXISTS (SELECT 1 FROM shares WHERE board_id = b.id AND expires > ?4) AS shared FROM boards b LEFT JOIN users u ON u.id = b.owner_id WHERE b.space IN (?1, ?2) AND b.deleted = 0 ORDER BY b.created DESC`)
+      .bind(space, `${space}:${user.id}`, user.id, now()).all();
     return json(results);
   }
 
@@ -312,32 +470,46 @@ async function route(req: Request): Promise<Response> {
     const name = cleanName(body.name, 100) || "Untitled";
     const id = crypto.randomUUID();
     const folder = cleanName(body.folder, 60);
+    const space = await spaceFor(user, body.workspace, !!folder && body.private);
+    if (space instanceof Response) return space;
     await db().batch([
-      db().prepare("INSERT INTO boards (id, owner_id, name, created, folder) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, name, now(), folder),
-      ...(folder ? [addFolder(user.id, folder)] : []),
+      db().prepare("INSERT INTO boards (id, owner_id, space, name, created, folder) VALUES (?, ?, ?, ?, ?, ?)").bind(id, user.id, space, name, now(), folder),
+      ...(folder ? [addFolder(space, folder)] : []),
     ]);
     return json({ id, name });
   }
 
   if ((m = path.match(/^\/api\/boards\/([\w-]{36})$/))) {
-    const board = await findBoard(m[1]);
-    if (!board) return await db().prepare("SELECT 1 FROM boards WHERE id = ?").bind(m[1]).first() ? err(410, "This board is in Trash") : err(404, "Board not found");
-    if (method === "GET") return json({ id: board.id, name: board.name, owner: board.owner_id === user.id });
+    const board = await boardFor(user, m[1]);
+    if (board instanceof Response) return board;
+    // owner: may manage share links; an older name that open tabs still read
+    if (method === "GET") return json({ id: board.id, name: board.name, owner: board.manage, edit: board.edit, locked: board.locked, own: board.own, workspace: teamOf(board.space), workspaceName: board.workspace, private: board.space.includes(":") });
     if (method === "PATCH") {
-      if (board.owner_id !== user.id) return err(403, "Only the owner can change this board");
+      if (!board.manage) return err(403, "You can't change this board");
       const body = (await req.json().catch(() => ({}))) as any;
       const name = body.name === undefined ? board.name : cleanName(body.name, 100);
       const folder = body.folder === undefined ? board.folder : cleanName(body.folder, 60);
       const pinned = body.pinned === undefined ? board.pinned : +!!body.pinned;
+      const locked = body.locked === undefined ? board.locked : +!!body.locked;
       if (!name) return err(400, "Enter a name");
+      if (locked !== board.locked && !board.own) return err(403, "Only the person who made this board or a workspace owner can lock and unlock it");
+      let space = board.space;
+      if (body.folder !== undefined || body.workspace !== undefined) {
+        const to = await spaceFor(user, body.workspace ?? teamOf(space), !!folder && body.private);
+        if (to instanceof Response) return to;
+        space = to;
+      }
+      if (space !== board.space && board.owner_id !== user.id) return err(403, "Only the person who made this board can move it there");
       await db().batch([
-        db().prepare("UPDATE boards SET name = ?, folder = ?, pinned = ? WHERE id = ?").bind(name, folder, pinned, board.id),
-        ...(folder && folder !== board.folder ? [addFolder(user.id, folder)] : []),
+        db().prepare("UPDATE boards SET name = ?, folder = ?, pinned = ?, locked = ?, space = ? WHERE id = ?").bind(name, folder, pinned, locked, space, board.id),
+        ...(folder && (folder !== board.folder || space !== board.space) ? [addFolder(space, folder)] : []),
       ]);
+      if (space !== board.space || locked !== board.locked) await refreshRooms([board.id]);
       return json({ id: board.id, name, folder });
     }
     if (method === "DELETE") {
-      if (board.owner_id !== user.id) return err(403, "Only the owner can delete this board");
+      if (!board.manage) return err(403, "You can't delete this board");
+      if (board.locked && !board.own) return err(403, "This board is locked");
       const at = now();
       await rooms().getByName(board.id).toTrash(board.id, at + KEEP_TRASH); // first, so a board in Trash always has an end date
       await db().prepare("UPDATE boards SET deleted = ?, pinned = 0 WHERE id = ?").bind(at, board.id).run();
@@ -346,9 +518,9 @@ async function route(req: Request): Promise<Response> {
   }
 
   if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/duplicate$/)) && method === "POST") {
-    const board = await findBoard(m[1]);
-    if (!board) return err(404, "Board not found");
-    if (board.owner_id !== user.id) return err(403, "Only the owner can duplicate this board");
+    const board = await boardFor(user, m[1]);
+    if (board instanceof Response) return board;
+    if (!board.manage) return err(403, "You can't duplicate this board");
     const id = crypto.randomUUID(), name = board.name.slice(0, 95) + " copy";
     const copy = rooms().getByName(id);
     try { await copy.copyFrom(board.id); } catch (e) {
@@ -356,34 +528,47 @@ async function route(req: Request): Promise<Response> {
       await copy.wipe();
       return err(500, "The board couldn't be duplicated. Try again.");
     }
-    await db().prepare("INSERT INTO boards (id, owner_id, name, created, folder) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, name, now(), board.folder).run();
+    await db().prepare("INSERT INTO boards (id, owner_id, space, name, created, folder) VALUES (?, ?, ?, ?, ?, ?)").bind(id, user.id, board.space, name, now(), board.folder).run();
     return json({ id, name });
   }
 
-  // Trash: list it, restore a board, or delete one board or everything for good
+  // Trash: list it, restore a board, or delete one board or everything you may for good
   if ((m = path.match(/^\/api\/trash(?:\/([\w-]{36}))?$/))) {
-    if (method === "GET" && !m[1]) {
-      const { results } = await db().prepare("SELECT id, name, folder, deleted FROM boards WHERE owner_id = ? AND deleted > 0 ORDER BY deleted DESC").bind(user.id).all();
-      return json(results);
-    }
-    const { results } = await db().prepare("SELECT id, folder FROM boards WHERE owner_id = ? AND deleted > 0 AND (?2 IS NULL OR id = ?2)").bind(user.id, m[1] ?? null).all<{ id: string; folder: string }>();
-    if (m[1] && !results.length) return err(404, "That board isn't in Trash any more");
-    if (method === "POST" && m[1]) {
-      await db().batch([
-        db().prepare("UPDATE boards SET deleted = 0 WHERE id = ?").bind(m[1]),
-        ...(results[0].folder ? [addFolder(user.id, results[0].folder)] : []),
-      ]);
-      await rooms().getByName(m[1]).fromTrash();
-      return json({});
-    }
-    if (method === "DELETE") {
-      for (const b of results) await rooms().getByName(b.id).purge(b.id);
-      return json({});
+    if (m[1]) {
+      const board = await boardFor(user, m[1], { trashed: true });
+      if (board instanceof Response || !board.deleted) return err(404, "That board isn't in Trash any more");
+      if (method === "POST") {
+        if (!board.manage) return err(403, "You can only view this workspace");
+        await db().batch([
+          db().prepare("UPDATE boards SET deleted = 0 WHERE id = ?").bind(m[1]),
+          ...(board.folder ? [addFolder(board.space, board.folder)] : []),
+        ]);
+        await rooms().getByName(m[1]).fromTrash();
+        return json({});
+      }
+      if (method === "DELETE") {
+        if (!board.own) return err(403, "Only the person who made this board or a workspace owner can delete it for good");
+        await rooms().getByName(m[1]).purge(m[1]);
+        return json({});
+      }
+    } else {
+      const space = await spaceFor(user, url.searchParams.get("workspace"), false, false);
+      if (space instanceof Response) return space;
+      const all = teamOf(space) ? (await roleIn(space, user.id)) : "owner";
+      const { results } = await db().prepare("SELECT id, name, folder, deleted, space = ?2 AS private, (?4 = 'owner' OR space = ?2 OR (?4 = 'editor' AND owner_id = ?3)) AS own FROM boards WHERE space IN (?1, ?2) AND deleted > 0 ORDER BY deleted DESC")
+        .bind(space, `${space}:${user.id}`, user.id, all).all<{ id: string; own: number }>();
+      if (method === "GET") return json(results);
+      if (method === "DELETE") {
+        for (const b of results) if (b.own) await rooms().getByName(b.id).purge(b.id);
+        return json({});
+      }
     }
   }
 
   if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/share$/)) && method === "POST") {
-    if (!(await findBoard(m[1]))) return err(404, "Board not found");
+    const board = await boardFor(user, m[1]);
+    if (board instanceof Response) return board;
+    if (!board.edit) return err(403, "You can only view this board");
     const body = (await req.json().catch(() => ({}))) as any;
     const hours = Number(body.hours);
     if (!(hours > 0 && hours <= 24 * 365)) return err(400, "Pick a duration up to one year");
@@ -395,15 +580,18 @@ async function route(req: Request): Promise<Response> {
 
   // The drawing itself, for previews
   if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/scene$/)) && method === "GET") {
-    if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ? AND (deleted = 0 OR owner_id = ?)").bind(m[1], user.id).first())) return err(404, "Board not found");
-    return new Response(await rooms().getByName(m[1]).scene(), { headers: { "Content-Type": "application/json" } });
+    const board = await boardFor(user, m[1], { trashed: true });
+    if (board instanceof Response) return board;
+    if (board.deleted && !board.manage && !board.role) return err(404, "Board not found");
+    return new Response(await rooms().getByName(m[1]).scene(), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
   }
 
-  // Active share links: the owner can see them, change when they end and cancel them
+  // Active share links: people who manage the board can see them, change when they end and cancel them
   if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/shares(?:\/([0-9a-f]{64}))?$/))) {
     const [, boardId, token] = m;
-    if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ? AND owner_id = ? AND deleted = 0").bind(boardId, user.id).first()))
-      return err(403, "Only the owner can manage share links");
+    const board = await boardFor(user, boardId);
+    if (board instanceof Response) return board;
+    if (!board.manage) return err(403, "You can't manage this board's share links");
     if (method === "GET" && !token) {
       const { results } = await db().prepare("SELECT token, expires, edit FROM shares WHERE board_id = ? AND expires > ? ORDER BY expires").bind(boardId, now()).all();
       return json(results);
@@ -429,7 +617,7 @@ async function route(req: Request): Promise<Response> {
 
 // ---------- one Durable Object per board: holds the scene, relays edits and cursors ----------
 type El = { id: string; version: number; versionNonce: number; isDeleted?: boolean; fileId?: string | null };
-type Conn = { id: string; board: string; view: boolean; expires: number; share: string; ended?: boolean };
+type Conn = { id: string; board: string; view: boolean; expires: number; share: string; user?: string; ended?: boolean };
 
 const isEl = (e: any): e is El =>
   e && typeof e.id === "string" && typeof e.version === "number" && typeof e.versionNonce === "number";
@@ -454,7 +642,7 @@ export class Room extends DurableObject {
   async fetch(req: Request) {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    const conn: Conn = { id: crypto.randomUUID(), board: req.headers.get("X-Board") ?? "", view: req.headers.get("X-Mode") !== "edit", expires: Number(req.headers.get("X-Expires")) || 0, share: req.headers.get("X-Share") ?? "" };
+    const conn: Conn = { id: crypto.randomUUID(), board: req.headers.get("X-Board") ?? "", view: req.headers.get("X-Mode") !== "edit", expires: Number(req.headers.get("X-Expires")) || 0, share: req.headers.get("X-Share") ?? "", user: req.headers.get("X-User") ?? "" };
     server.serializeAttachment(conn);
     this.sendScene(server);
     this.countPeople();
@@ -592,6 +780,16 @@ export class Room extends DurableObject {
       if (c.share !== share || c.ended) continue;
       s.serializeAttachment({ ...c, expires });
       try { s.send(JSON.stringify({ type: "expires", expires })); } catch {}
+    }
+  }
+
+  // What people may do here changed (locked, moved, a new role): they ask again and reconnect. No user means everyone.
+  async refresh(user: string) {
+    const affected = this.ctx.getWebSockets().filter((s) => { const c: Conn = s.deserializeAttachment(); return !c.ended && (!user || c.user === user); });
+    if (affected.length && this.unsaved.size) await this.save();
+    for (const s of affected) {
+      s.serializeAttachment({ ...s.deserializeAttachment(), ended: true });
+      try { s.send('{"type":"access"}'); s.close(3000); } catch {}
     }
   }
 
