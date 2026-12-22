@@ -23,7 +23,10 @@ function App() {
   // While a new version rolls out, an older server can answer without a name
   const setMe = (m: Me) => setAccount({ ...m, name: m.name || m.email.split("@")[0] });
   useEffect(() => {
-    const on = () => setHash(route());
+    const on = () => {
+      dispatchEvent(new Event("leaving")); // an open board sends its last edits while its drawing still exists
+      setHash(route());
+    };
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);

@@ -89,6 +89,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
       else localStorage.removeItem(draftKey);
     } catch { /* storage full: the server still gets the edits */ }
   };
+  const uploading = useRef(new Set<string>()); // image ids not on the server yet, including failed uploads
   const requested = useRef(new Set<string>()); // image ids asked for recently
 
   useHandleLibrary({
@@ -133,6 +134,35 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   const queueSync = () => {
     syncTimer.current ??= setTimeout(() => { syncTimer.current = undefined; sync(); syncFiles(); }, 100);
   };
+  // Leaving: send what is still waiting. The server saves once we disconnect, so only warn when it can't have everything.
+  const flush = () => {
+    if (syncTimer.current === undefined) return;
+    clearTimeout(syncTimer.current);
+    syncTimer.current = undefined;
+    sync();
+    syncFiles();
+  };
+  const atRisk = () => {
+    flush();
+    const connected = ws.current?.readyState === WebSocket.OPEN && navigator.onLine;
+    return !view && !ended && (uploading.current.size > 0 || (draft.current!.size > 0 && (!connected || saveState === "failed")));
+  };
+  const leaving = useRef({ flush, atRisk });
+  leaving.current = { flush, atRisk };
+  useEffect(() => {
+    const onHide = () => leaving.current.flush();
+    const onUnload = (e: BeforeUnloadEvent) => { if (leaving.current.atRisk()) e.preventDefault(); };
+    addEventListener("beforeunload", onUnload);
+    addEventListener("pagehide", onHide);
+    document.addEventListener("visibilitychange", onHide);
+    addEventListener("leaving", onHide); // from main.tsx, before the page changes
+    return () => {
+      removeEventListener("beforeunload", onUnload);
+      removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onHide);
+      removeEventListener("leaving", onHide);
+    };
+  }, []);
   const sendPointer = (msg: object) => {
     pointerMsg.current = { type: "pointer", username, ...msg };
     pointerTimer.current ??= setTimeout(() => {
@@ -174,7 +204,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
     const base = shareToken ? `/api/share/${shareToken}/files/` : `/api/boards/${boardId}/files/`;
     // The server deletes images some time after they leave the drawing, so one that comes back by undo is sent again
     const used = new Set<string>(xapi.getSceneElements().map((e: any) => e.fileId));
-    for (const id of uploaded.current) if (!used.has(id)) uploaded.current.delete(id);
+    for (const ids of [uploaded.current, uploading.current]) for (const id of ids) if (!used.has(id)) ids.delete(id);
     for (const e of xapi.getSceneElements()) {
       if (e.type !== "image" || !e.fileId) continue;
       const id = e.fileId;
@@ -182,8 +212,9 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
       if (file) {
         if (view || uploaded.current.has(id)) continue;
         uploaded.current.add(id);
+        uploading.current.add(id);
         const kept = putImage("draft:" + id, file).catch(() => {}); // until the server has it
-        api(base + id, { dataURL: file.dataURL }, "PUT").then(() => kept.then(() => dropImage("draft:" + id)).catch(() => {}), (x) => {
+        api(base + id, { dataURL: file.dataURL }, "PUT").then(() => { uploading.current.delete(id); return kept.then(() => dropImage("draft:" + id)).catch(() => {}); }, (x) => {
           xapi.setToast({ message: `Image not saved: ${x.message}` });
           setTimeout(() => uploaded.current.delete(id), 10_000);
         });
@@ -332,7 +363,9 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
       >
         <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={boardId ? () => setBrowsing(true) : undefined} />
       </Excalidraw>
-      <HomeLink href="#" label="Home" />
+      <HomeLink href="#" label="Home" onClick={(e) => {
+        if (atRisk() && !confirm("Your latest changes aren't saved to your account yet. They're kept in this browser and will be sent the next time you open this board here.\n\nLeave anyway?")) e.preventDefault();
+      }} />
       {presentation}
       {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={!view} panel={commentsOpen} onPanel={setCommentsOpen} />}
       {browsing && <BoardsDrawer current={boardId} onClose={() => setBrowsing(false)} />}
