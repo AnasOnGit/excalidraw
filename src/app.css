@@ -21,31 +21,31 @@
 }
 
 /* Scoped with :where so none of this reaches the drawing editor's own controls */
-:where(.wall, .welcome, dialog) :where(h1, h2, h3, p, ul) { margin: 0; }
-:where(.wall, .welcome, dialog) h1 { font-size: 32px; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; }
-:where(.wall, .welcome, dialog) h2 { font-size: 22px; line-height: 1.25; }
-:where(.wall, .welcome, dialog) h3 { font-size: 16px; line-height: 1.4; }
-:where(.wall, .welcome, dialog) label:not(.button) { display: grid; gap: 6px; font-weight: 600; }
-:where(.wall, .welcome, dialog) :where(input, select) {
+:where(.wall, .welcome, .comments, dialog) :where(h1, h2, h3, p, ul) { margin: 0; }
+:where(.wall, .welcome, .comments, dialog) h1 { font-size: 32px; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; }
+:where(.wall, .welcome, .comments, dialog) h2 { font-size: 22px; line-height: 1.25; }
+:where(.wall, .welcome, .comments, dialog) h3 { font-size: 16px; line-height: 1.4; }
+:where(.wall, .welcome, .comments, dialog) label:not(.button) { display: grid; gap: 6px; font-weight: 600; }
+:where(.wall, .welcome, .comments, dialog) :where(input, select, textarea) {
   font: inherit; font-weight: 400; color: inherit; background: var(--sheet); min-width: 0;
   padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px;
 }
-:where(.wall, .welcome, dialog, .board-bar) :where(button, .button) {
+:where(.wall, .welcome, dialog, .comments, .board-bar) :where(button, .button) {
   display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 42px; padding: 0 16px;
   font: 600 16px/1 var(--font); color: var(--ink); white-space: nowrap; text-decoration: none;
   background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
 }
-:where(.wall, .welcome, dialog, .board-bar) :where(button, .button):hover { border-color: var(--ink); }
-:where(.wall, .welcome, dialog, .board-bar) :where(button):disabled { cursor: default; color: var(--ink-soft); border-color: var(--line); }
-:where(.wall, .welcome, dialog, .board-bar) .primary { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
-:where(.wall, .welcome, dialog, .board-bar) .primary:hover { background: var(--primary-hover); }
+:where(.wall, .welcome, dialog, .comments, .board-bar) :where(button, .button):hover { border-color: var(--ink); }
+:where(.wall, .welcome, dialog, .comments, .board-bar) :where(button):disabled { cursor: default; color: var(--ink-soft); border-color: var(--line); }
+:where(.wall, .welcome, dialog, .comments, .board-bar) .primary { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+:where(.wall, .welcome, dialog, .comments, .board-bar) .primary:hover { background: var(--primary-hover); }
 dialog .destructive { background: var(--stop); border-color: var(--stop); color: var(--sheet); }
-:where(.wall, .welcome, dialog) .link {
+:where(.wall, .welcome, .comments, dialog) .link {
   min-height: 0; padding: 2px 0; border: 0; background: none; font-size: inherit; text-decoration: underline; text-underline-offset: 3px;
 }
-:where(.wall, .welcome, dialog) .link:hover { text-decoration-thickness: 2px; }
-:where(.wall, .welcome, dialog) .danger { color: var(--stop); }
-:where(.wall, .welcome, dialog, .board-bar) :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+:where(.wall, .welcome, .comments, dialog) .link:hover { text-decoration-thickness: 2px; }
+:where(.wall, .welcome, .comments, dialog) .danger { color: var(--stop); }
+:where(.wall, .welcome, dialog, .comments, .board-bar) :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .hint { color: var(--ink-soft); font-weight: 400; font-size: 15px; }
 .error { color: var(--stop); font-weight: 600; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; border: 0; }
@@ -65,6 +65,10 @@ dialog .destructive { background: var(--stop); border-color: var(--stop); color:
 .menu button { display: flex; justify-content: flex-start; width: 100%; padding: 0 12px; border: 0; background: none; }
 .menu button:hover, .menu button:focus-visible { background: var(--wall); }
 .menu-who { display: grid; max-width: 260px; padding: 8px 12px 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.folders { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 24px; }
+.folders a { padding: 6px 14px; color: var(--ink-soft); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; overflow-wrap: anywhere; }
+.folders a:hover { color: var(--ink); border-color: var(--ink); }
+.folders a[aria-current] { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
 .wall .error { margin-bottom: 24px; }
 .sheets { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 24px; }
 .sheets li { display: flex; flex-direction: column; min-width: 0; background: var(--sheet); border: 1px solid var(--edge); border-radius: 12px; }
@@ -156,11 +160,48 @@ dialog .row input { flex: 1; }
 /* Phones: the toolbar fills the top row, so the bar sits under it */
 .excalidraw--mobile .board-bar { position: fixed; top: 72px; inset-inline-start: 16px; }
 .board-bar .save { min-width: 72px; }
+.excalidraw--mobile .board-bar { gap: 6px; }
+.excalidraw--mobile .board-bar :is(button, .button) { padding: 0 8px; }
 .board-bar .save.unsaved { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
 .board-bar .save.failed { border-color: var(--stop); color: var(--stop); }
 .banner { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 3; max-width: 46vw; text-align: center;
   background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; font-size: 14px; }
 
+/* Comments: pins sit above the drawing and below the editor's toolbars, cards and the list above both */
+.pins { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+.pins.placing { pointer-events: auto; cursor: crosshair; }
+.comments .pin { position: absolute; translate: 0 -100%; display: grid; place-items: center; width: 32px; min-height: 32px; height: 32px; padding: 0; pointer-events: auto;
+  font-size: 15px; color: var(--on-highlight); background: var(--highlight); border: 2px solid var(--on-highlight); border-radius: 50% 50% 50% 4px; }
+.comments .pin.done { opacity: .55; }
+.placing .pin { pointer-events: none; }
+.comments :is(.card, .panel-list) { position: absolute; z-index: 5; box-sizing: border-box; width: 300px; padding: 14px; display: flex; flex-direction: column; gap: 12px;
+  color: var(--ink); background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 28px -12px var(--shadow); }
+.comments .card { max-height: 400px; }
+.comments .panel-list { top: 64px; right: 16px; max-height: min(480px, calc(100% - 140px)); }
+.comments header { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
+.comments header h2 { margin-right: auto; }
+.comments ul { list-style: none; padding: 0; overflow-y: auto; display: grid; gap: 12px; overflow-wrap: anywhere; }
+.comments .text { white-space: pre-wrap; }
+.comments li .link { font-size: 14px; }
+.panel-list li button { display: grid; justify-content: stretch; gap: 2px; width: 100%; padding: 8px 10px; line-height: 1.4; text-align: start; white-space: normal; }
+.panel-list li .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.comments form { display: grid; gap: 8px; }
+.comments textarea { width: 100%; box-sizing: border-box; resize: none; }
+.comments footer { display: flex; justify-content: flex-end; gap: 8px; }
+.comments label.check { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.comments .place-hint { margin: 0; z-index: 5; background: var(--highlight); color: var(--on-highlight); }
+
+/* Presenting */
+.present { width: 100vw; max-width: none; height: 100dvh; max-height: none; border-radius: 0; background: #000; }
+.stage { position: relative; width: 100%; height: 100%; background: #000; outline: none; }
+.stage img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.present-bar { position: absolute; left: 50%; bottom: 16px; translate: -50%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; white-space: nowrap; color: var(--ink); background: var(--sheet);
+  border: 1px solid var(--line); border-radius: 10px; opacity: .25; transition: opacity .15s; }
+.present-bar:is(:hover, :focus-within) { opacity: 1; }
+.present-bar button { min-height: 36px; padding: 0 12px; }
+@media (hover: none) { .present-bar { opacity: .8; } }
+
+@media (max-width: 1100px) { .comments .panel-list { top: 148px; max-height: calc(100% - 240px); } }
 @media (max-width: 760px) {
   .welcome { grid-template-columns: 1fr; }
   .welcome aside { display: none; }

@@ -35,7 +35,7 @@ function App() {
   if (hash.local !== undefined || (!me && !hash.board && hash.login === undefined)) return <LocalBoard signedIn={!!me} />;
   if (!me) return <Auth onDone={setMe} />;
   if (hash.board) return <Board key={hash.board} boardId={hash.board} username={me.name} />;
-  return <Home me={me} onMe={setMe} />;
+  return <Home me={me} onMe={setMe} folder={hash.folder ?? ""} />;
 }
 
 // Someone opening a share link. If it allows editing, they only need to give a name.

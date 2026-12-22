@@ -13,8 +13,10 @@ export function useLanguage() {
   return [lang, keep] as const;
 }
 
+const PRESENT_ICON = <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 3.5h15M4 3.5v9h12v-9M10 12.5V15m-3 2.5 3-2.5 3 2.5" /></svg>;
+
 // The editor's default menu plus the command palette and language picker, neither of which it shows by itself
-export function EditorMenu({ lang, onLang }: { lang: string; onLang: (code: string) => void }) {
+export function EditorMenu({ lang, onLang, onPresent }: { lang: string; onLang: (code: string) => void; onPresent: () => void }) {
   const { t } = useI18n();
   const Item = MainMenu.DefaultItems;
   return (
@@ -24,6 +26,7 @@ export function EditorMenu({ lang, onLang }: { lang: string; onLang: (code: stri
         <Item.SaveToActiveFile />
         <Item.Export />
         <Item.SaveAsImage />
+        <MainMenu.Item icon={PRESENT_ICON} onSelect={onPresent}>Present</MainMenu.Item>
         <Item.CommandPalette />
         <Item.SearchMenu />
         <Item.Help />
@@ -39,7 +42,7 @@ export function EditorMenu({ lang, onLang }: { lang: string; onLang: (code: stri
         </MainMenu.ItemCustom>
         <Item.ChangeCanvasBackground />
       </MainMenu>
-      <CommandPalette />
+      <CommandPalette customCommandPaletteItems={[{ label: "Present", category: "App", icon: PRESENT_ICON, keywords: ["slides", "presentation", "frames"], perform: onPresent }]} />
     </>
   );
 }
