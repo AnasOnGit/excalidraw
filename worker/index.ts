@@ -401,7 +401,14 @@ export class Room extends DurableObject {
     const conn: Conn = { id: crypto.randomUUID(), view: req.headers.get("X-Mode") !== "edit", expires: Number(req.headers.get("X-Expires")) || 0, share: req.headers.get("X-Share") ?? "" };
     server.serializeAttachment(conn);
     this.sendScene(server);
+    this.countPeople();
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // Someone drawing alone keeps their edits in the browser until they save; with others here, edits are relayed live
+  countPeople(leaving: WebSocket | null = null) {
+    const n = this.ctx.getWebSockets().filter((s) => s !== leaving && !(s.deserializeAttachment() as Conn).ended).length;
+    this.broadcast(leaving, { type: "people", n });
   }
 
   sendScene(ws: WebSocket) {
@@ -439,6 +446,7 @@ export class Room extends DurableObject {
 
   async webSocketClose(ws: WebSocket) {
     this.broadcast(ws, { type: "leave", id: ws.deserializeAttachment().id });
+    this.countPeople(ws);
     if (this.unsaved.size) await this.save();
   }
 

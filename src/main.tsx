@@ -4,6 +4,7 @@ import { Board } from "./Board";
 import { Home, Scribble } from "./Home";
 import { LocalBoard } from "./LocalBoard";
 import { api, type Me } from "./api";
+import { sendDrafts, startOffline } from "./offline";
 import "./app.css";
 
 const route = (): Record<string, string> => {
@@ -29,6 +30,11 @@ function App() {
     };
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
+  }, []);
+  useEffect(() => {
+    sendDrafts();
+    addEventListener("online", sendDrafts);
+    return () => removeEventListener("online", sendDrafts);
   }, []);
   useEffect(() => { api("/api/me").then(setMe).catch(() => setAccount(null)); }, []);
 
@@ -120,4 +126,5 @@ function Auth({ onDone }: { onDone: (me: Me) => void }) {
   );
 }
 
+startOffline();
 createRoot(document.getElementById("root")!).render(<App />);

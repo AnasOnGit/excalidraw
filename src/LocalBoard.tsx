@@ -4,6 +4,7 @@ import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw
 import "@excalidraw/excalidraw/index.css";
 import { guestLibrary, useWheelZoom } from "./Board";
 import { BoardsDrawer, useBoardsDrawer } from "./Drawer";
+import { useShapeMenu } from "./contextMenu";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
 import { useTheme } from "./theme";
@@ -31,6 +32,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stored = useRef(new Set<string>()); // image ids already in this browser
   useWheelZoom(xapi, wrapper);
+  useShapeMenu(xapi, wrapper);
   const [present, presentation] = usePresent(xapi);
   useHandleLibrary({ excalidrawAPI: xapi, adapter: guestLibrary });
 

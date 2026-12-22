@@ -51,6 +51,6 @@ export function EditorMenu({ lang, onLang, onPresent, onBoards }: { lang: string
 }
 
 // The logo beside the menu button, as on excalidraw.com
-export const HomeLink = ({ href, label, onClick }: { href: string; label: string; onClick?: (e: React.MouseEvent) => void }) => (
-  <a className="home-link" href={href} onClick={onClick} title={label} aria-label={label}><img src="/favicon.svg" alt="" /></a>
+export const HomeLink = ({ href, label }: { href: string; label: string }) => (
+  <a className="home-link" href={href} title={label} aria-label={label}><img src="/favicon.svg" alt="" /></a>
 );

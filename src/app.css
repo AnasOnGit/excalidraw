@@ -73,6 +73,8 @@ html:has(.wall) { scrollbar-gutter: stable; } /* cards keep their width when a s
 .crumbs a:hover { color: var(--ink); }
 .crumbs .glyph { flex: none; }
 .crumbs h2 { min-width: 0; overflow-wrap: anywhere; }
+.offline-note { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; padding: 12px 16px; background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; }
+.offline-note a { color: inherit; text-underline-offset: 3px; }
 .wall .error { margin-bottom: 24px; }
 .sheets { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 24px; }
 .sheets li { display: flex; flex-direction: column; min-width: 0; background: var(--sheet); border: 1px solid var(--edge); border-radius: 12px; }
@@ -221,6 +223,12 @@ dialog .icon.remove:hover { color: var(--stop); }
 .excalidraw.excalidraw { --ui-font: var(--font); }
 .excalidraw .language { width: 100%; height: 2rem; }
 .glyph { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+/* Right-click menu: icons come from contextMenu.ts */
+.excalidraw .context-menu { border-radius: 10px; }
+.excalidraw .context-menu .context-menu-item { padding-block: .3rem; }
+.excalidraw .context-menu .context-menu-item__label { display: flex; align-items: center; gap: 10px; }
+.excalidraw .context-menu .context-menu-item__label::before { content: ""; flex: none; width: 17px; height: 17px; background: currentColor; -webkit-mask: var(--icon, linear-gradient(#0000, #0000)) center / contain no-repeat; mask: var(--icon, linear-gradient(#0000, #0000)) center / contain no-repeat; }
+.excalidraw .context-menu .context-menu-item-separator { border-top-color: var(--edge); }
 /* The logo sits before the menu button, which makes room for it */
 .home-link { position: absolute; z-index: 4; top: 16px; inset-inline-start: 16px; border-radius: 8px; }
 .home-link img { display: block; width: 36px; height: 36px; border-radius: 8px; }
