@@ -5,6 +5,7 @@ import "@excalidraw/excalidraw/index.css";
 import { api, openBoard, takePendingFile } from "./api";
 import { Comments } from "./Comments";
 import { Icon } from "./Icon";
+import { Layers } from "./Layers";
 import { CursorDialog, OtherCursors, idForHue, useHue } from "./cursor";
 import { useShapeMenu } from "./contextMenu";
 import { Inside, useLevels } from "./levels";
@@ -74,6 +75,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
   const [newExpiry, setNewExpiry] = useState(0); // the owner changed when this link ends
   const [ended, setEnded] = useState("");
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
   const [commentsRevision, setCommentsRevision] = useState(0);
   const [sharing, setSharing] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("offline");
@@ -423,6 +425,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       const scene = await loadFromBlob(file, null, null);
       xapi.addFiles(Object.values(scene.files ?? {}));
       xapi.updateScene({ elements: scene.elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      levels.unpack();
       xapi.scrollToContent(undefined, { fitToContent: true });
     } catch {
       alert("That file couldn't be opened as an Excalidraw drawing.");
@@ -438,7 +441,8 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       {info?.locked ? <button title={info.own ? "Locked, so nobody can draw here. Click to unlock." : "Locked, so nobody can draw here"} aria-label={info.own ? "Unlock board" : "Board is locked"} disabled={!info.own}
         onClick={() => api(infoUrl, { locked: false }, "PATCH").catch((e) => xapi?.setToast({ message: e.message }))}><Icon name="lock" /></button>
         : boardId && !canEdit && <button disabled title="You can only view this board" aria-label="You can only view this board"><Icon name="eye" /></button>}
-      <button title="Comments" aria-label="Comments" aria-expanded={commentsOpen} onClick={() => setCommentsOpen(!commentsOpen)}><Icon name="comment" /></button>
+      <button title="Layers" aria-label="Layers" aria-expanded={layersOpen} onClick={() => { setLayersOpen(!layersOpen); setCommentsOpen(false); }}><Icon name="layers" /></button>
+      <button title="Comments" aria-label="Comments" aria-expanded={commentsOpen} onClick={() => { setCommentsOpen(!commentsOpen); setLayersOpen(false); }}><Icon name="comment" /></button>
       {boardId && canEdit && <button className="primary" title="Share" aria-label="Share" onClick={() => { save(); setSharing(true); }}><Icon name="share" /></button>}
     </div>
   );
@@ -462,7 +466,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
         onPointerUpdate={({ pointer, button }) => { if (!view) sendPointer({ pointer: { ...pointer, level: levels.level }, button }); }}
         renderTopRightUI={() => bar}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save(info?.name)} onBoards={boardId ? toggleBoards : undefined} onCursor={() => setStyling(true)} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save(info?.name)} onPicture={() => levels.picture(info?.name)} onBoards={boardId ? toggleBoards : undefined} onCursor={() => setStyling(true)} />
         {view && <PhoneOnly>{bar}</PhoneOnly>}
       </Excalidraw>
       {!boardId && <HomeLink href="#" label="Home" />}
@@ -470,6 +474,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       {styling && <CursorDialog name={username} onName={username ? onName : undefined} onClose={() => setStyling(false)} />}
       {xapi && <OtherCursors xapi={xapi} level={levels.level} />}
       {xapi && <Inside levels={levels} xapi={xapi} view={view} name={info?.name ?? "Board"} />}
+      {xapi && layersOpen && <Layers levels={levels} xapi={xapi} name={info?.name ?? "Board"} onClose={() => setLayersOpen(false)} />}
       {xapi && <Comments xapi={xapi} levels={levels} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={canEdit} panel={commentsOpen} onPanel={setCommentsOpen} />}
       {sharing && boardId && <ShareDialog boardId={boardId} name={info?.name ?? "board"} owner={!!info?.owner} members={info?.workspace ? (info.private ? "Only you" : `Members of ${info.workspaceName}`) : undefined} onClose={() => setSharing(false)} />}
     </div>

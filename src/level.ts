@@ -37,11 +37,71 @@ export function copyTree(elements: El[], from: string): { level: string; element
   return { level: ids.get(from)!, elements: copy };
 }
 
-// For files: each block carries what is inside it. Other Excalidraws show just the outer drawing and keep the rest.
-export const pack = (all: El[]): El[] => all.filter((e) => !e.isDeleted && !levelOf(e)).map((e) => {
-  const contents = insideOf(e) ? reach(all, insideOf(e)) : [];
-  return contents.length ? { ...e, customData: { ...e.customData, contents } } : e;
-});
+/** What a block or other element is called in the app: its text, else what it is */
+export const nameOf = (e: El, all: El[]): string => {
+  const label = e.type === "text" ? e : all.find((t) => t.type === "text" && t.containerId === e.id && !t.isDeleted);
+  return (e.name || label?.originalText || label?.text || "").replace(/\s+/g, " ").trim() || (/frame/.test(e.type) ? "Frame" : KINDS[e.type]) || "Shape";
+};
+const KINDS: Record<string, string> = { rectangle: "Rectangle", ellipse: "Ellipse", diamond: "Diamond", image: "Image", arrow: "Arrow", line: "Line", freedraw: "Drawing", text: "Text", embeddable: "Web page", iframe: "Web page" };
+
+// For files and pictures: the whole board as one drawing that any Excalidraw can show. What is inside a block stands below it in a
+// frame, with a dashed arrow to it. customData.holds on the frame says which drawing it is, so opening the file here puts it back.
+type Bounds = readonly [number, number, number, number];
+const GAP = 160, PAD = 40;
+export function pack(all: El[], boundsOf: (elements: El[]) => Bounds): El[] {
+  const plain = (e: El) => ({ ...e, index: null }); // numbered again, in the order of this list
+  const top = reach(all).filter((e) => !levelOf(e));
+  const out = top.map(plain), done = new Set([""]);
+  let [left, , , bottom] = top.length ? boundsOf(top) : [0, 0, 0, 0];
+  for (let row = out.filter(insideOf); row.length;) {
+    const next: El[] = [];
+    let x = left, low = bottom, count = 0;
+    for (const block of row) {
+      const level = insideOf(block)!;
+      const contents = done.has(level) ? [] : reach(all, level).filter((e) => levelOf(e) === level);
+      done.add(level);
+      if (!contents.length) continue;
+      const [l, t, r, b] = boundsOf(contents), width = r - l + 2 * PAD, height = b - t + 2 * PAD;
+      const middle = block.x + block.width / 2, y = bottom + GAP;
+      x = Math.max(x, middle - width / 2);
+      const frame = { id: crypto.randomUUID(), type: "frame", x, y, width, height, name: `Inside: ${nameOf(block, all)}`, customData: { holds: level, from: [l - PAD, t - PAD] } };
+      const moved = contents.map((e) => ({ ...plain(e), x: e.x - l + PAD + x, y: e.y - t + PAD + y, ...(!e.frameId && !/frame/.test(e.type) && { frameId: frame.id }) }));
+      // The arrow leaves from below, or from the side when something else is there, and arrives beside the frame's name
+      const under = block.y + block.height, right = block.x + block.width, turn = y - 40 - 20 * (count++ % 5), end = x + width - PAD / 2;
+      const blocked = out.some((e) => e.type !== "frame" && !e.customData?.leadsTo && e.containerId !== block.id && e.y >= under && e.x < right && e.x + e.width > block.x);
+      const way = blocked ? [[right, under - block.height / 2], [right + PAD / 2, under - block.height / 2], [right + PAD / 2, turn]] : [[middle, under], [middle, turn]];
+      const points = [...way, [end, turn], [end, y]].map(([px, py]) => [px - way[0][0], py - way[0][1]]), size = (axis: number) => Math.max(...points.map((p) => p[axis])) - Math.min(...points.map((p) => p[axis]));
+      out.push(...moved, frame, { id: crypto.randomUUID(), type: "arrow", x: way[0][0], y: way[0][1], width: size(0), height: size(1), points, strokeColor: "#868e96", strokeStyle: "dashed", strokeWidth: 1, roughness: 0, endArrowhead: "arrow", customData: { leadsTo: level } });
+      next.push(...moved.filter(insideOf));
+      x += width + PAD;
+      low = Math.max(low, y + height);
+    }
+    bottom = low;
+    row = next;
+  }
+  return out;
+}
+
+/** Undoes pack(): the board's own drawing, and what goes back into its blocks. Nothing to undo: undefined. */
+export function unpack(scene: El[]): { top: El[]; rest: El[] } | undefined {
+  const frames = scene.filter((e) => e.customData?.holds && !e.isDeleted);
+  if (!frames.length) return;
+  const held = new Map(frames.map((f) => [f.customData.holds, f])), byId = new Map(frames.map((f) => [f.id, f]));
+  // Drawn into the frame elsewhere, or marked when the file was made
+  const homeOf = (e: El) => byId.get(e.frameId)?.customData.holds ?? (held.has(levelOf(e)) ? levelOf(e) : "");
+  const all = scene.filter((e) => !byId.has(e.id) && !held.has(e.customData?.leadsTo)).map((e) => {
+    const level = homeOf(e), frame = held.get(level);
+    if (!frame) return putIn(e, "");
+    const [x, y] = frame.customData.from ?? [0, 0];
+    return { ...putIn(e, level), x: e.x - frame.x + x, y: e.y - frame.y + y, frameId: e.frameId === frame.id ? null : e.frameId };
+  });
+  const found = new Set(reach(all).map(levelOf));
+  // A frame whose block is gone stays on the board as an ordinary one
+  const loose = (level: string) => !!level && !found.has(level);
+  const own = (e: El) => { const { holds: _, from: __, leadsTo: ___, level: ____, ...rest } = e.customData ?? {}; return { ...e, customData: rest }; };
+  const top = scene.filter((e) => (byId.has(e.id) ? loose(e.customData.holds) : !homeOf(e) ? !found.has(e.customData?.leadsTo) : loose(homeOf(e)))).map(own);
+  return { top, rest: all.filter((e) => levelOf(e) && found.has(levelOf(e))) };
+}
 
 // Details of blocks deleted over a day ago. Until then the deletion may still be undone.
 export function leftovers(all: El[], now = Date.now()): El[] {

@@ -6,6 +6,8 @@ import { guestLibrary, useWheelZoom } from "./Board";
 import { CursorDialog } from "./cursor";
 import { useShapeMenu } from "./contextMenu";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
+import { Icon } from "./Icon";
+import { Layers } from "./Layers";
 import { Inside, useLevels } from "./levels";
 import { reach } from "./level";
 import { usePresent } from "./Present";
@@ -37,6 +39,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
   const levels = useLevels(xapi, wrapper);
   useShapeMenu(xapi, wrapper, levels, true);
   const [present, presentation] = usePresent(xapi);
+  const [layersOpen, setLayersOpen] = useState(false);
   const [styling, setStyling] = useState(false); // choosing a cursor
   useHandleLibrary({ excalidrawAPI: xapi, adapter: guestLibrary });
 
@@ -120,12 +123,13 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
           latest.current = { elements: levels.all(), appState, files };
           timer.current ??= setTimeout(write, 300);
         }}
-        renderTopRightUI={() => signedIn ? null : <div className="board-bar"><a className="button" href="#login">Sign in to share</a></div>}
+        renderTopRightUI={() => <div className="board-bar"><button title="Layers" aria-label="Layers" aria-expanded={layersOpen} onClick={() => setLayersOpen(!layersOpen)}><Icon name="layers" /></button>{!signedIn && <a className="button" href="#login">Sign in to share</a>}</div>}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save()} onBoards={signedIn ? toggleBoards : undefined} onCursor={() => setStyling(true)} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save()} onPicture={() => levels.picture("drawing")} onBoards={signedIn ? toggleBoards : undefined} onCursor={() => setStyling(true)} />
       </Excalidraw>
       {!signedIn && <HomeLink href="#login" label="Sign in to your boards" />}
       {xapi && <Inside levels={levels} xapi={xapi} view={false} name="My drawing" />}
+      {xapi && layersOpen && <Layers levels={levels} xapi={xapi} name="My drawing" onClose={() => setLayersOpen(false)} />}
       {presentation}
       {styling && <CursorDialog onClose={() => setStyling(false)} />}
     </div>

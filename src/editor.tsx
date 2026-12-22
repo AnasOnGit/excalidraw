@@ -17,7 +17,7 @@ export function useLanguage() {
 const PRESENT_ICON = <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 3.5h15M4 3.5v9h12v-9M10 12.5V15m-3 2.5 3-2.5 3 2.5" /></svg>;
 
 // The editor's default menu plus the command palette and language picker, neither of which it shows by itself
-export function EditorMenu({ lang, onLang, onPresent, onSave, onBoards, onCursor }: { onSave: () => void; lang: string; onLang: (code: string) => void; onPresent: () => void; onBoards?: () => void; onCursor?: () => void }) {
+export function EditorMenu({ lang, onLang, onPresent, onSave, onPicture, onBoards, onCursor }: { onSave: () => void; onPicture: () => void; lang: string; onLang: (code: string) => void; onPresent: () => void; onBoards?: () => void; onCursor?: () => void }) {
   const { t } = useI18n();
   const Item = MainMenu.DefaultItems;
   return (
@@ -27,6 +27,7 @@ export function EditorMenu({ lang, onLang, onPresent, onSave, onBoards, onCursor
         <Item.LoadScene />
         <MainMenu.Item icon={<Icon name="unsaved" />} onSelect={onSave}>{t("exportDialog.disk_button")}</MainMenu.Item>
         <Item.SaveAsImage />
+        <MainMenu.Item icon={<Icon name="layers" />} onSelect={onPicture}>Image with all details</MainMenu.Item>
         <MainMenu.Item icon={PRESENT_ICON} onSelect={onPresent}>Present</MainMenu.Item>
         <Item.CommandPalette />
         <Item.SearchMenu />
