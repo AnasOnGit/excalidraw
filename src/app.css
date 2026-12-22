@@ -63,7 +63,7 @@ html:has(.wall) { scrollbar-gutter: stable; } /* cards keep their width when a s
 .menu-button svg { width: 20px; fill: none; stroke: currentColor; stroke-linecap: round; }
 .menu { position: absolute; inset: auto; margin: 0; padding: 6px; min-width: 190px; box-sizing: border-box; color: var(--ink); background: var(--sheet);
   border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 28px -12px var(--shadow); }
-.menu button { display: flex; justify-content: flex-start; width: 100%; padding: 0 12px; border: 0; background: none; }
+.menu button { display: flex; justify-content: flex-start; gap: 12px; width: 100%; padding: 0 12px; border: 0; background: none; }
 .menu button:hover, .menu button:focus-visible { background: var(--wall); }
 .menu-who { display: grid; max-width: 260px; padding: 8px 12px 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 /* Folders: a row of small tiles above the boards, which boards can be dragged onto */

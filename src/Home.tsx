@@ -83,8 +83,8 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
   });
   const folderMenu = (f: string) => (
     <Menu label={`Actions for folder ${f}`} icon="dots">
-      <button onClick={() => setOpen({ kind: "renameFolder", folder: f })}>Rename</button>
-      <button onClick={() => renameFolder(f, "").catch((e) => setError(e.message))}>Remove folder, keep boards</button>
+      <button onClick={() => setOpen({ kind: "renameFolder", folder: f })}><Icon name="edit" />Rename</button>
+      <button onClick={() => renameFolder(f, "").catch((e) => setError(e.message))}><Icon name="trash" />Remove folder, keep boards</button>
     </Menu>
   );
 
@@ -106,10 +106,10 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
         )}
         <Menu label="Menu" icon="bars">
           <p className="menu-who">{me.name}<span className="hint">{me.email}</span></p>
-          <button onClick={() => setOpen({ kind: "account" })}>Edit your name</button>
-          <button onClick={() => fileInput.current!.click()}>Open file</button>
-          <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
-          <button onClick={() => api("/api/logout", {}).then(() => location.reload(), (e) => setError(e.message))}>Sign out</button>
+          <button onClick={() => setOpen({ kind: "account" })}><Icon name="person" />Edit your name</button>
+          <button onClick={() => fileInput.current!.click()}><Icon name="folder" />Open file</button>
+          <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}><Icon name={theme === "dark" ? "sun" : "moon"} />{theme === "dark" ? "Light mode" : "Dark mode"}</button>
+          <button onClick={() => api("/api/logout", {}).then(() => location.reload(), (e) => setError(e.message))}><Icon name="signOut" />Sign out</button>
         </Menu>
         <input ref={fileInput} type="file" hidden accept=".excalidraw,.json,application/json" onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = ""; }} />
       </header>
@@ -165,8 +165,8 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
               <div className="sheet-row">
                 <span className="sheet-name"><span>{LOCAL_NAME}</span></span>
                 <Menu label={`Actions for ${LOCAL_NAME}`} icon="dots">
-                  <button onClick={() => localAsFile().then((f) => create(LOCAL_NAME, f)).catch((e) => setError(e.message))}>Copy to my boards</button>
-                  <button className="danger" onClick={() => setOpen({ kind: "removeLocal" })}>Remove</button>
+                  <button onClick={() => localAsFile().then((f) => create(LOCAL_NAME, f)).catch((e) => setError(e.message))}><Icon name="copy" />Copy to my boards</button>
+                  <button className="danger" onClick={() => setOpen({ kind: "removeLocal" })}><Icon name="trash" />Remove</button>
                 </Menu>
               </div>
               <p className="hint sheet-note">Saved only in this browser</p>
@@ -178,10 +178,10 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
               <div className="sheet-row">
                 <BoardName name={b.name} editing={editing === b.id} onEdit={() => setEditing(b.id)} onDone={(name) => rename(b, name)} />
                 <Menu label={`Actions for ${b.name}`} icon="dots">
-                  <button onClick={() => setOpen({ kind: "share", board: b })}>Share</button>
-                  <button onClick={() => setEditing(b.id)}>Rename</button>
-                  <button onClick={() => setOpen({ kind: "move", board: b })}>Move to folder</button>
-                  <button className="danger" onClick={() => setOpen({ kind: "delete", board: b })}>Delete</button>
+                  <button onClick={() => setOpen({ kind: "share", board: b })}><Icon name="share" />Share</button>
+                  <button onClick={() => setEditing(b.id)}><Icon name="edit" />Rename</button>
+                  <button onClick={() => setOpen({ kind: "move", board: b })}><Icon name="folder" />Move to folder</button>
+                  <button className="danger" onClick={() => setOpen({ kind: "delete", board: b })}><Icon name="trash" />Delete</button>
                 </Menu>
               </div>
               <p className="hint sheet-note">{new Date(b.created).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}{searching && b.folder && `, in ${b.folder}`}</p>
