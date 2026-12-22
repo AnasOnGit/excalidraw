@@ -1,3 +1,4 @@
+import { CursorDialog } from "./cursor";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, type Me } from "./api";
 import { Dialog } from "./Dialog";
@@ -53,7 +54,7 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
         )}
         <Menu label="Menu" icon="bars">
           <p className="menu-who">{me.name}<span className="hint">{me.email}</span></p>
-          <button onClick={() => setOpen("account")}><Icon name="person" />Edit your name</button>
+          <button onClick={() => setOpen("account")}><Icon name="cursor" />Your name and cursor</button>
           <button onClick={() => { location.hash = "trash"; }}><Icon name="trash" />Trash</button>
           {canAdd && <button onClick={() => fileInput.current!.click()}><Icon name="folder" />Open file</button>}
           <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}><Icon name={theme === "dark" ? "sun" : "moon"} />{theme === "dark" ? "Light mode" : "Dark mode"}</button>
@@ -146,14 +147,11 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
         </Dialog>
       )}
       {open === "account" && (
-        <NameDialog title="Your name" label="Your name" initial={me.name} action="Save name" max={40} onClose={() => setOpen("")}
-          note={`Shown on your cursor when you draw with others. You sign in as ${me.email}.`}
-          onSave={async (name) => {
-            const saved: Me = await api("/api/me", { name }, "PATCH");
-            if (!saved.name) throw new Error("Your name wasn't saved. Try again in a minute."); // older server, mid-update
-            onMe(saved);
-            setOpen("");
-          }} />
+        <CursorDialog name={me.name} onClose={() => setOpen("")} onName={async (name) => {
+          const saved: Me = await api("/api/me", { name }, "PATCH");
+          if (!saved.name) throw new Error("Your name wasn't saved. Try again in a minute."); // older server, mid-update
+          onMe(saved);
+        }} />
       )}
     </div>
   );

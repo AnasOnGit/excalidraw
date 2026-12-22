@@ -5,7 +5,7 @@ export function Dialog({ title, className, onClose, children }: { title: string;
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
-    ref.current?.querySelector<HTMLInputElement>("form:not([data-later]) input")?.focus(); // otherwise the close button gets it
+    ref.current?.querySelector<HTMLInputElement>("form input")?.focus(); // otherwise the close button gets it
   }, []);
   return (
     <dialog ref={ref} className={className} dir="ltr" aria-label={title} onClose={onClose} onKeyDown={(e) => e.stopPropagation()}

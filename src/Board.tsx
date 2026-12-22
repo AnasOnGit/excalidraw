@@ -5,7 +5,7 @@ import "@excalidraw/excalidraw/index.css";
 import { api, openBoard, takePendingFile } from "./api";
 import { Comments } from "./Comments";
 import { Icon } from "./Icon";
-import { OtherCursors, idForHue, useCursor } from "./cursor";
+import { CursorDialog, OtherCursors, idForHue, useHue } from "./cursor";
 import { useShapeMenu } from "./contextMenu";
 import { boardPath, draftName, recall, remember } from "./offline";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
@@ -80,7 +80,8 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
   const pointerTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pointerMsg = useRef<object>({});
   const wrapper = useRef<HTMLDivElement>(null);
-  const [hue, openCursor, cursor] = useCursor(wrapper, { name: username, onName, off: view });
+  const hue = useHue();
+  const [styling, setStyling] = useState(false); // choosing a cursor
   const ws = useRef<WebSocket | null>(null);
   const known = useRef(new Map<string, any>()); // element id -> last version the server has
   const uploaded = useRef(new Set<string>()); // image ids the server has (or is being sent)
@@ -457,12 +458,12 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
         onPointerUpdate={({ pointer, button }) => { if (!view) sendPointer({ pointer, button }); }}
         renderTopRightUI={() => bar}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={boardId ? toggleBoards : undefined} onCursor={view ? undefined : openCursor} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={boardId ? toggleBoards : undefined} onCursor={() => setStyling(true)} />
         {view && <PhoneOnly>{bar}</PhoneOnly>}
       </Excalidraw>
       {!boardId && <HomeLink href="#" label="Home" />}
       {presentation}
-      {cursor}
+      {styling && <CursorDialog name={username} onName={username ? onName : undefined} onClose={() => setStyling(false)} />}
       {xapi && <OtherCursors xapi={xapi} />}
       {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={canEdit} panel={commentsOpen} onPanel={setCommentsOpen} />}
       {sharing && boardId && <ShareDialog boardId={boardId} name={info?.name ?? "board"} owner={!!info?.owner} members={info?.workspace ? (info.private ? "Only you" : `Members of ${info.workspaceName}`) : undefined} onClose={() => setSharing(false)} />}

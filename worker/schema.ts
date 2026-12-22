@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS libraries (user_id TEXT PRIMARY KEY, items TEXT NOT N
 export async function setupSchema(db: D1Database) {
   await db.exec(SCHEMA.trim());
   // Added after the first release, so existing databases need them too
-  for (const column of ["shares ADD COLUMN edit INTEGER NOT NULL DEFAULT 0", "users ADD COLUMN name TEXT NOT NULL DEFAULT ''", "boards ADD COLUMN folder TEXT NOT NULL DEFAULT ''",
+  for (const column of ["shares ADD COLUMN edit INTEGER NOT NULL DEFAULT 0", "users ADD COLUMN name TEXT NOT NULL DEFAULT ''", "users ADD COLUMN workspace TEXT NOT NULL DEFAULT ''" /* what they call their personal one */, "boards ADD COLUMN folder TEXT NOT NULL DEFAULT ''",
     "boards ADD COLUMN updated INTEGER NOT NULL DEFAULT 0", "boards ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
     "boards ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", // when it was moved to Trash
     "folders ADD COLUMN emoji TEXT NOT NULL DEFAULT ''",

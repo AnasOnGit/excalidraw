@@ -1,14 +1,35 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useViewport } from "./Comments";
 import { Dialog } from "./Dialog";
 
-// Your cursor looks the same to you as to the others on a board: Excalidraw's arrow and name tag, in the color you picked.
+// The site's cursors: Excalidraw's arrow for other people on a board, in the color you picked, and one in the same style for each thing you can do.
 // Excalidraw has 37 colors, one per 10 degrees of hue. These are easy to tell apart.
 const COLORS: [hue: number, name: string][] = [[0, "Red"], [30, "Orange"], [50, "Yellow"], [90, "Lime"], [140, "Green"], [180, "Turquoise"], [210, "Blue"], [250, "Violet"], [290, "Purple"], [330, "Pink"]];
 const colorOf = (hue: number) => `hsl(${hue}, 100%, 83%)`;
-const arrowUrl = (hue: number) => `data:image/svg+xml,${encodeURIComponent(arrow(hue))}`;
-const arrow = (hue: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="24" viewBox="-4 -4 20 24" stroke-linejoin="round"><path d="M0 0v14l4-5 7-1z" fill="#fff" stroke="#fff" stroke-width="6"/><path d="M0 0v14l4-5 7-1z" fill="${colorOf(hue)}" stroke="${colorOf(hue)}" stroke-width="2"/></svg>`;
+
+// Drawn around the point that clicks. [shape, width of its colored line, filled, creases drawn on top]
+const DOUBLE = "M-8 0H8M-5-3-8 0l3 3M5-3 8 0 5 3";
+const SHAPES: Record<string, [d: string, width: number, filled?: boolean, creases?: string]> = {
+  arrow: ["M0 0v14l4-5 7-1z", 2, true],
+  pointer: ["M0 1V11L-2.5 8.5a1.6 1.6 0 0 0-2.5 2L-1 16.5a4 4 0 0 0 3.4 2H6a4 4 0 0 0 4-4V8.5a1.5 1.5 0 0 0-3 0 1.5 1.5 0 0 0-3-1 1.5 1.5 0 0 0-3-.5V1a.5.5 0 0 0-1 0z", 2, true, "M4 8v3.5M7 8.5v3"],
+  text: ["M-3-8Q0-8 0-5.5V5.5Q0 8-3 8M3-8Q0-8 0-5.5M0 5.5Q0 8 3 8", 2],
+  crosshair: ["M0-10V-5M0 5V10M-10 0H-5M5 0H10", 2],
+  move: ["M0-8V8M-3-5 0-8l3 3M-3 5 0 8l3-3" + DOUBLE, 2],
+  grab: ["M-5 2V-4a1.5 1.5 0 0 1 3 0V-6.5a1.5 1.5 0 0 1 3 0V-5.5a1.5 1.5 0 0 1 3 0V-3a1.5 1.5 0 0 1 3 0V4a5 5 0 0 1-5 5H0a5 5 0 0 1-4-2L-8 2a1.5 1.5 0 0 1 2.5-1.5z", 2, true, "M-2-4V0M1-6V0M4-5V0"],
+  grabbing: ["M-5 1V-1a1.5 1.5 0 0 1 3-1 1.5 1.5 0 0 1 3-.5 1.5 1.5 0 0 1 3 .5 1.5 1.5 0 0 1 3 1V4a5 5 0 0 1-5 5H0a5 5 0 0 1-5-5z", 2, true, "M-2-1V1.5M1-1.5V1.5M4-1V1.5"],
+  "not-allowed": ["M0-7A7 7 0 1 0 0 7 7 7 0 1 0 0-7M-5-5 5 5", 2],
+  "ew-resize": [DOUBLE, 2], "ns-resize": [DOUBLE, 2], "nwse-resize": [DOUBLE, 2], "nesw-resize": [DOUBLE, 2],
+};
+const TURNS: Record<string, number> = { "ns-resize": 90, "nwse-resize": 45, "nesw-resize": -45 };
+// Kept at 32px or less: browsers drop a bigger cursor near the edge of the window. The thin dark edge keeps it visible on white.
+function cursorUrl(name: string, hue: number) {
+  const [d, width, filled, creases] = SHAPES[name];
+  const line = (color: string, w: number, fill = filled ? color : "none") => `<path d="${d}" fill="${fill}" stroke="${color}" stroke-width="${w}"/>`;
+  return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="${VIEW[name] ?? "-16 -16"} 32 32" stroke-linejoin="round" stroke-linecap="round"><g transform="rotate(${TURNS[name] ?? 0})">`
+    + line("#5a6570", width + 5) + line("#fff", width + 4, "#fff") + line(colorOf(hue), width) + (creases ? `<path d="${creases}" stroke="#5a6570"/>` : "") + "</g></svg>");
+}
+const VIEW: Record<string, string> = { arrow: "-5 -5", pointer: "-12 -5" };
 
 // Excalidraw picks someone's color from their id, so this makes an id that gets the color they chose
 export function idForHue(person: string, hue: number) {
@@ -36,7 +57,7 @@ export function OtherCursors({ xapi }: { xapi: ExcalidrawImperativeAPI }) {
         const away = x !== left || y !== top; // outside the screen: a faint arrow at its edge
         return (
           <div key={id} className={(button === "down" ? "down" : "") + (away ? " away" : "")} style={{ translate: `${left}px ${top}px` }}>
-            <img src={arrowUrl(hue)} alt="" />{username && !away && <span className="cursor-tag" style={{ background: colorOf(hue) }}>{username}</span>}
+            <img src={cursorUrl("arrow", hue)} alt="" />{username && !away && <span className="cursor-tag" style={{ background: colorOf(hue) }}>{username}</span>}
           </div>
         );
       })}
@@ -44,61 +65,29 @@ export function OtherCursors({ xapi }: { xapi: ExcalidrawImperativeAPI }) {
   );
 }
 
-type Look = { hue: number; tag: boolean };
-const read = (): Look => {
-  try {
-    localStorage.cursorHue ??= COLORS[Math.floor(Math.random() * COLORS.length)][0]; // kept, so others see the same color every time
-    return { hue: Number(localStorage.cursorHue), tag: localStorage.cursorTag !== "off" };
-  } catch { return { hue: 210, tag: true }; } // storage blocked
+let hue = COLORS[Math.floor(Math.random() * COLORS.length)][0];
+try { hue = Number(localStorage.cursorHue ??= hue); } catch { /* storage blocked: another color each visit */ }
+const listeners = new Set<() => void>();
+export const useHue = () => useSyncExternalStore((fn) => { listeners.add(fn); return () => listeners.delete(fn); }, () => hue);
+// app.css says which cursor goes where
+const apply = () => {
+  for (const name in SHAPES) {
+    const [x, y] = (VIEW[name] ?? "-16 -16").split(" ").map((n) => -Number(n));
+    document.documentElement.style.setProperty(`--cursor-${name}`, `url("${cursorUrl(name, hue)}") ${x} ${y}, ${name === "arrow" ? "default" : name}`);
+  }
 };
-
-// onName is left out where there is no name to change, off where others can't see this person's cursor
-export function useCursor(wrapper: RefObject<HTMLDivElement | null>, { name = "", onName, off = false }: { name?: string; onName?: (name: string) => Promise<unknown>; off?: boolean }) {
-  const [look, setLook] = useState(read);
-  const [open, setOpen] = useState(false);
-  const tag = useRef<HTMLSpanElement>(null);
-
-  useEffect(() => {
-    if (off) return;
-    const el = wrapper.current;
-    el?.style.setProperty("--cursor", `url("${arrowUrl(look.hue)}") 4 4, auto`);
-    return () => { el?.style.removeProperty("--cursor"); };
-  }, [look.hue, off]);
-
-  // The arrow is the browser's own cursor, so it never lags. Only the name follows along.
-  useEffect(() => {
-    const el = wrapper.current;
-    if (!el || off || !look.tag || !name) return;
-    const move = (e: PointerEvent) => {
-      const at = tag.current;
-      if (!at) return;
-      at.hidden = e.pointerType !== "mouse" || !(e.target as Element).matches?.("canvas.interactive");
-      const box = el.getBoundingClientRect();
-      at.style.translate = `${e.clientX - box.left}px ${e.clientY - box.top}px`;
-    };
-    const hide = () => { if (tag.current) tag.current.hidden = true; };
-    el.addEventListener("pointermove", move, true);
-    el.addEventListener("pointerleave", hide);
-    return () => { hide(); el.removeEventListener("pointermove", move, true); el.removeEventListener("pointerleave", hide); };
-  }, [look.tag, name, off]);
-
-  const save = (next: Look) => {
-    setLook(next);
-    try { localStorage.cursorHue = next.hue; localStorage.cursorTag = next.tag ? "on" : "off"; } catch { /* storage blocked: lasts until reload */ }
-  };
-  const node = (
-    <>
-      {!off && name && <span ref={tag} className="cursor-tag" style={{ background: colorOf(look.hue) }} aria-hidden="true" hidden>{name}</span>}
-      {open && <CursorDialog look={look} name={name} onName={onName} onSave={save} onClose={() => setOpen(false)} />}
-    </>
-  );
-  return [look.hue, () => setOpen(true), node] as const;
+apply();
+function setHue(next: number) {
+  hue = next;
+  apply();
+  listeners.forEach((fn) => fn());
+  try { localStorage.cursorHue = next; } catch { /* storage blocked: lasts until reload */ }
 }
 
-function CursorDialog({ look, name, onName, onSave, onClose }: { look: Look; name: string; onName?: (name: string) => Promise<unknown>; onSave: (look: Look) => void; onClose: () => void }) {
-  const [hue, setHue] = useState(look.hue);
+// onName is left out where there is no name to change
+export function CursorDialog({ name = "", onName, onClose }: { name?: string; onName?: (name: string) => Promise<unknown>; onClose: () => void }) {
+  const [color, setColor] = useState(hue);
   const [text, setText] = useState(name);
-  const [tag, setTag] = useState(look.tag);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
@@ -110,20 +99,20 @@ function CursorDialog({ look, name, onName, onSave, onClose }: { look: Look; nam
         setBusy(true);
         try {
           if (onName && next !== name) await onName(next);
-          onSave({ hue, tag });
+          setHue(color);
           onClose();
         } catch (x: any) { setError(x.message); setBusy(false); }
       }}>
         <div className="cursor-preview" aria-hidden="true">
-          <div><img src={arrowUrl(hue)} alt="" />{text.trim() && <span className="cursor-tag" style={{ background: colorOf(hue) }}>{text}</span>}</div>
+          <div><img src={cursorUrl("arrow", color)} alt="" />{onName && text.trim() && <span className="cursor-tag" style={{ background: colorOf(color) }}>{text}</span>}</div>
+          {["pointer", "text", "grab"].map((n) => <img key={n} src={cursorUrl(n, color)} alt="" />)}
         </div>
-        <p className="hint">{onName ? "This is how others see you when you draw together." : "Others see this color when you draw together on a shared board."}</p>
+        <p className="hint">{onName ? "Others see your arrow and name when you draw together." : "Others see this color when you draw together on a shared board."}</p>
         {onName && <label>Your name<input value={text} onChange={(e) => setText(e.target.value)} maxLength={40} required /></label>}
         <fieldset className="emojis">
           <legend>Color</legend>
-          {COLORS.map(([h, label]) => <label key={h} title={label}><input type="radio" name="hue" aria-label={label} checked={h === hue} onChange={() => setHue(h)} /><span className="swatch" style={{ background: colorOf(h) }} /></label>)}
+          {COLORS.map(([h, label]) => <label key={h} title={label}><input type="radio" name="hue" aria-label={label} checked={h === color} onChange={() => setColor(h)} /><span className="swatch" style={{ background: colorOf(h) }} /></label>)}
         </fieldset>
-        {onName && <label className="check"><input type="checkbox" checked={tag} onChange={(e) => setTag(e.target.checked)} />Show my name next to my own cursor</label>}
         {error && <p className="error" role="alert">{error}</p>}
         <footer><button className="primary" disabled={busy}>Save</button></footer>
       </form>

@@ -16,19 +16,40 @@ export const useWorkspace = () => useSyncExternalStore(subscribe, () => localSto
 export const setWorkspace = (id: string) => { localStorage.workspace = id; dispatchEvent(new Event("workspace")); };
 export const inWorkspace = (path: string, id: string) => (id ? `${path}?workspace=${id}` : path);
 
-export function WorkspaceMenu({ teams, workspace, onSwitch, onNew, onManage }: { teams: Team[]; workspace: string; onSwitch: (id: string) => void; onNew: () => void; onManage: () => void }) {
-  const name = teams.find((t) => t.id === workspace)?.name ?? (workspace ? "Workspace" : "Personal");
+type MenuProps = { teams: Team[]; personal: string; workspace: string; onSwitch: () => void; onOpen: (dialog: "newTeam" | "team" | "renameTeam" | "deleteTeam") => void };
+export function WorkspaceMenu({ teams, personal, workspace, onSwitch, onOpen }: MenuProps) {
+  const team = teams.find((t) => t.id === workspace);
+  const name = team?.name ?? (workspace ? "Workspace" : personal);
+  const owner = !workspace || team?.role === "owner";
   return (
     <Menu label={`Workspace: ${name}. Switch or manage`} trigger={<><span>{name}</span><Icon name="expand" /></>}>
-      {[{ id: "", name: "Personal" }, ...teams].map((t) => (
-        <button key={t.id} aria-pressed={t.id === workspace} onClick={() => { if (t.id !== workspace) { setWorkspace(t.id); onSwitch(t.id); } }}>
+      {[{ id: "", name: personal }, ...teams].map((t) => (
+        <button key={t.id} aria-pressed={t.id === workspace} onClick={() => { if (t.id !== workspace) { setWorkspace(t.id); onSwitch(); } }}>
           <Icon name={t.id === workspace ? "check" : t.id ? "people" : "person"} /><span className="cut">{t.name}</span>
         </button>
       ))}
       <hr />
-      {workspace && <button onClick={onManage}><Icon name="people" />Members and settings</button>}
-      <button onClick={onNew}><Icon name="plus" />New workspace</button>
+      {owner && <button onClick={() => onOpen("renameTeam")}><Icon name="edit" /><span className="cut">Rename “{name}”</span></button>}
+      {team && <button onClick={() => onOpen("team")}><Icon name="people" />{owner ? "Invite and manage members" : "Members"}</button>}
+      {team && owner && <button className="danger" onClick={() => onOpen("deleteTeam")}><Icon name="trash" /><span className="cut">Delete “{name}”</span></button>}
+      <hr />
+      <button onClick={() => onOpen("newTeam")}><Icon name="plus" />New workspace</button>
     </Menu>
+  );
+}
+
+export function DeleteWorkspace({ team, onDone, onClose }: { team: Team; onDone: () => void; onClose: () => void }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog title={`Delete “${team.name}”?`} onClose={onClose}>
+      <p>Everyone in it loses the workspace. No boards are deleted: each one goes back to the personal workspace of the person who made it. You can't undo this.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <footer>
+        <button onClick={onClose}>Keep workspace</button>
+        <button className="destructive" disabled={busy} onClick={() => { setBusy(true); api(`/api/workspaces/${team.id}`, undefined, "DELETE").then(() => { setWorkspace(""); onDone(); }, (e) => { setError(e.message); setBusy(false); }); }}>Delete workspace</button>
+      </footer>
+    </Dialog>
   );
 }
 
@@ -62,17 +83,13 @@ export function WorkspaceDialog({ team, onChange, onClose }: { team: Team; onCha
     run(async () => { await api(`${path}/members/${m.id}`, { role: to }, "PATCH"); if (m.you) { onChange(); onClose(); } else await load(); });
   };
   const leave = (m: Member) => {
-    if (!confirm(m.you ? `Leave “${team.name}”? Your private boards move to Personal. The boards you shared stay here.` : `Remove ${m.name}? They lose access right away. Boards they shared stay here.`)) return;
+    if (!confirm(m.you ? `Leave “${team.name}”? Your private boards move to your personal workspace. The boards you shared stay here.` : `Remove ${m.name}? They lose access right away. Boards they shared stay here.`)) return;
     run(async () => {
       await api(`${path}/members/${m.id}`, undefined, "DELETE");
       if (!m.you) return load();
       setWorkspace("");
       onClose();
     });
-  };
-  const remove = () => {
-    if (!confirm(`Delete “${team.name}”? Everyone in it loses access. You can't undo this.`)) return;
-    run(async () => { await api(path, undefined, "DELETE"); setWorkspace(""); onClose(); });
   };
   const me = members.find((m) => m.you), onlyOwner = owner && members.filter((m) => m.role === "owner").length === 1;
 
@@ -116,16 +133,7 @@ export function WorkspaceDialog({ team, onChange, onClose }: { team: Team; onCha
         </ul>
         <p className="sr-only" role="status">{copied && "Link copied"}</p>
       </section>
-      {owner && (
-        <form data-later onSubmit={(e) => { e.preventDefault(); const name = String(new FormData(e.currentTarget).get("name")); run(async () => { await api(path, { name }, "PATCH"); onChange(); }); }}>
-          <label htmlFor="workspace-name">Workspace name</label>
-          <div className="row"><input id="workspace-name" name="name" defaultValue={team.name} maxLength={60} required /><button disabled={busy}>Rename</button></div>
-        </form>
-      )}
-      <footer>
-        {me && !onlyOwner && <button disabled={busy} onClick={() => leave(me)}>Leave workspace</button>}
-        {owner && <button className="danger" disabled={busy} onClick={remove}>Delete workspace</button>}
-      </footer>
+      {me && !onlyOwner && <footer><button disabled={busy} onClick={() => leave(me)}>Leave workspace</button></footer>}
     </Dialog>
   );
 }

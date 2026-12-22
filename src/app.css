@@ -33,10 +33,10 @@
 :where(.wall, .welcome, dialog, .comments, .sidebar, .corner, .board-bar) :where(button, .button) {
   display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 42px; padding: 0 16px;
   font: 600 16px/1 var(--font); color: var(--ink); white-space: nowrap; text-decoration: none;
-  background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+  background: var(--sheet); border: 1px solid var(--line); border-radius: 6px;
 }
 :where(.wall, .welcome, dialog, .comments, .sidebar, .corner, .board-bar) :where(button, .button):hover { border-color: var(--ink); }
-:where(.wall, .welcome, dialog, .comments, .sidebar, .corner, .board-bar) :where(button):disabled { cursor: default; color: var(--ink-soft); border-color: var(--line); }
+:where(.wall, .welcome, dialog, .comments, .sidebar, .corner, .board-bar) :where(button):disabled { color: var(--ink-soft); border-color: var(--line); }
 :where(.wall, .welcome, dialog, .comments, .sidebar, .corner, .board-bar) .primary { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
 :where(.wall, .welcome, dialog, .comments, .sidebar, .corner, .board-bar) .primary:hover { background: var(--primary-hover); }
 dialog .destructive { background: var(--stop); border-color: var(--stop); color: var(--sheet); }
@@ -99,7 +99,6 @@ html:has(.wall) { scrollbar-gutter: stable; } /* cards keep their width when a s
 .sheet-row .menu-button { margin-left: auto; flex: none; }
 .sheets .sheet-name { display: block; flex: 0 1 auto; min-width: 0; min-height: 0; margin: 0 0 0 -7px; padding: 2px 6px; font: 400 21px/1.35 var(--font); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   color: inherit; background: none; border: 1px solid transparent; border-radius: 6px; }
-.sheets button.sheet-name { cursor: text; }
 /* A marker stroke behind the name */
 .sheet-name span { background: linear-gradient(var(--mark), var(--mark)) no-repeat 0 85% / 0 45%; transition: background-size .18s ease-out; }
 .sheets a:is(:hover, :focus-visible) + .sheet-row .sheet-name span, button.sheet-name:is(:hover, :focus-visible) span { background-size: 100% 45%; }
@@ -188,7 +187,7 @@ dialog .icon.remove:hover { color: var(--stop); }
 .share-new .hint { margin: -12px 0 4px; }
 .share-new select { flex: 1 1 130px; }
 .segments { flex: 2 1 250px; box-sizing: border-box; display: flex; min-width: 0; margin: 0; padding: 3px; background: var(--wall); border: 1px solid var(--line); border-radius: 8px; }
-.segments label:not(.button) { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 10px; color: var(--ink-soft); white-space: nowrap; border-radius: 6px; cursor: pointer; }
+.segments label:not(.button) { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 10px; color: var(--ink-soft); white-space: nowrap; border-radius: 6px; }
 .segments label:has(:checked) { color: var(--ink); background: var(--sheet); box-shadow: 0 0 0 1px var(--field-line); }
 .segments label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
 .segments input { position: absolute; opacity: 0; pointer-events: none; }
@@ -272,34 +271,29 @@ kbd { font: 400 13px/1 var(--font); color: var(--ink-soft); padding: 4px 6px; ba
 .sheet-actions .icon { width: 42px; padding: 0; }
 .emojis { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; border: 0; }
 .emojis legend { padding: 0; margin-bottom: 6px; }
-.emojis label:not(.button) { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
+.emojis label:not(.button) { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid transparent; border-radius: 8px; }
 .emojis label:hover { background: var(--wall); }
 .emojis label:has(:checked) { border-color: var(--highlight); background: var(--wall); }
 .emojis label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
 .swatch { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1px #0002; }
-/* Your own cursor, drawn like the other people's. Drawing tools keep their crosshair. */
-.editor canvas.interactive { cursor: var(--cursor, auto); }
 .cursor-tag { padding: 3px 6px; font: 600 12px/1.2 sans-serif; color: #1e1e1e; white-space: nowrap; border: 1px solid #fff; border-radius: 8px; pointer-events: none; }
-.editor > .cursor-tag { position: absolute; z-index: 3; top: 15px; left: 5px; }
 .others { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
 .others > div { position: absolute; top: 0; left: 0; }
-.others img { position: absolute; top: -4px; left: -4px; width: 20px; height: 24px; max-width: none; }
+.others img { position: absolute; top: -5px; left: -5px; width: 32px; height: 32px; max-width: none; }
 .others .cursor-tag { position: absolute; top: 15px; left: 5px; }
 .others .down::before { content: ""; position: absolute; top: -15px; left: -15px; width: 28px; height: 28px; border: 1px solid var(--ink); border-radius: 50%; }
 .others .away { opacity: .3; }
-.cursor-preview { display: grid; place-items: center; min-height: 92px; overflow: hidden; background: var(--wall); border-radius: 8px; }
-.cursor-preview div { display: flex; align-items: flex-end; }
-.cursor-preview img { width: 20px; height: 24px; margin-bottom: 14px; }
-.cursor-preview .cursor-tag { margin-left: -7px; }
-.check:not(.button) { display: flex; align-items: center; gap: 10px; }
-.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
+.cursor-preview { display: flex; justify-content: center; align-items: center; gap: 28px; min-height: 92px; overflow: hidden; background: var(--wall); border-radius: 8px; }
+.cursor-preview div { display: flex; min-width: 0; }
+.cursor-preview img { width: 32px; height: 32px; }
+.cursor-preview .cursor-tag { margin: 14px 0 0 -21px; }
 .emojis input { position: absolute; opacity: 0; }
 /* Quick search */
 .palette { width: min(560px, calc(100vw - 32px)); margin-top: 12vh; }
 .palette .dialog-body { gap: 12px; }
 .palette h3 { font-weight: 400; color: var(--ink-soft); }
 .results { list-style: none; padding: 0; margin: 0 -8px !important; max-height: 46vh; overflow-y: auto; }
-.results li { display: flex; align-items: center; gap: 12px; padding: 7px 12px 7px 8px; line-height: 1.35; border-radius: 8px; cursor: pointer; }
+.results li { display: flex; align-items: center; gap: 12px; padding: 7px 12px 7px 8px; line-height: 1.35; border-radius: 8px; }
 .results li[aria-selected="true"] { background: var(--wall); }
 .results b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (hover: none) { .keys, .quick kbd { display: none; } }
@@ -352,12 +346,11 @@ kbd { font: 400 13px/1 var(--font); color: var(--ink-soft); padding: 4px 6px; ba
 
 /* Comments: pins sit above the drawing and below the editor's toolbars, cards and the list above both */
 .pins { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
-.pins.placing { pointer-events: auto; cursor: crosshair; }
+.pins.placing { pointer-events: auto; }
 .avatar { display: grid; place-items: center; width: 28px; height: 28px; font-size: 14px; line-height: 1; color: var(--on-highlight); background: var(--highlight); border-radius: 50%; }
 .comments .pin { position: absolute; translate: 0 -100%; display: grid; place-items: center; width: 32px; min-height: 32px; height: 32px; padding: 0; pointer-events: auto; touch-action: none;
   font-size: 15px; color: var(--on-highlight); background: var(--highlight); border: 2px solid var(--on-highlight); border-radius: 50% 50% 50% 4px; }
-.comments .pin[title] { cursor: grab; }
-.comments .pin.moving { cursor: grabbing; box-shadow: 0 8px 14px -4px var(--shadow); }
+.comments .pin.moving { box-shadow: 0 8px 14px -4px var(--shadow); }
 .comments .pin.done { opacity: .55; }
 .placing .pin { pointer-events: none; }
 .comments :is(.card, .panel-list) { position: absolute; z-index: 5; box-sizing: border-box; width: 300px; display: flex; flex-direction: column;
@@ -366,8 +359,7 @@ kbd { font: 400 13px/1 var(--font); color: var(--ink-soft); padding: 4px 6px; ba
 .comments .panel-list { top: 64px; right: 16px; max-height: min(480px, calc(100% - 140px)); }
 .comments header { display: flex; align-items: center; gap: 2px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--edge); }
 .comments header :is(h2, h3) { margin-right: auto; font-size: 17px; }
-.comments .handle { cursor: grab; touch-action: none; user-select: none; }
-.comments .handle:active { cursor: grabbing; }
+.comments .handle { touch-action: none; user-select: none; }
 .comments .icon { flex: none; width: 34px; min-height: 34px; padding: 0; color: var(--ink-soft); background: none; border-color: transparent; border-radius: 8px; }
 .comments .icon:is(:hover, [aria-pressed="true"]) { color: var(--ink); background: var(--wall); border-color: transparent; }
 .comments ul { list-style: none; padding: 8px; overflow-y: auto; overflow-wrap: anywhere; }
@@ -424,3 +416,28 @@ kbd { font: 400 13px/1 var(--font); color: var(--ink-soft); padding: 4px 6px; ba
   .sheet-name span, .peek .sheet { transition: none; }
   .drawer { animation: none; }
 }
+
+/* Cursors, all in the same style (cursor.tsx). They have to win over the editor's own, so every element takes its parent's unless it's listed here. */
+:root { cursor: var(--cursor-arrow, default) !important; }
+:not(canvas) { cursor: inherit !important; }
+:root :where(a[href], button, select, summary, label:has(:is([type="radio"], [type="checkbox"])), [type="radio"], [type="checkbox"], [type="range"], [type="color"], [type="file"], [role="button"], [role="option"], [role="menuitem"],
+  .ToolIcon, .Avatar, .UserList__more, .library-unit__active, .layer-ui__result-item, .command-item, .color-picker-label-swatch) { cursor: var(--cursor-pointer, pointer) !important; }
+:root :where(input:not([type]), textarea, [type="text"], [type="email"], [type="password"], [type="search"], [type="number"], [contenteditable="true"], .sheets button.sheet-name) { cursor: var(--cursor-text, text) !important; }
+:root :where(button, input, select):disabled, .item-disabled { cursor: var(--cursor-not-allowed, not-allowed) !important; }
+.board-bar button:disabled { cursor: var(--cursor-arrow, default) !important; } /* these only show a state, such as saved */
+:root :where(.pin[title], .handle) { cursor: var(--cursor-grab, grab) !important; }
+:root :where(.pin.moving, .handle:active) { cursor: var(--cursor-grabbing, grabbing) !important; }
+.pins.placing { cursor: var(--cursor-crosshair, crosshair) !important; }
+body.excalidraw-cursor-resize, :root body.excalidraw-cursor-resize * { cursor: var(--cursor-ew-resize, ew-resize) !important; }
+/* The editor sets these on its canvas. The eraser and the laser have their own. */
+canvas.interactive { cursor: var(--cursor-arrow, default); }
+canvas.interactive[style*="cursor: pointer;"] { cursor: var(--cursor-pointer) !important; }
+canvas.interactive[style*="cursor: text;"] { cursor: var(--cursor-text) !important; }
+canvas.interactive[style*="cursor: crosshair;"] { cursor: var(--cursor-crosshair) !important; }
+canvas.interactive[style*="cursor: move;"] { cursor: var(--cursor-move) !important; }
+canvas.interactive[style*="cursor: grab;"] { cursor: var(--cursor-grab) !important; }
+canvas.interactive[style*="cursor: grabbing;"] { cursor: var(--cursor-grabbing) !important; }
+canvas.interactive[style*="cursor: ew-resize;"] { cursor: var(--cursor-ew-resize) !important; }
+canvas.interactive[style*="cursor: ns-resize;"] { cursor: var(--cursor-ns-resize) !important; }
+canvas.interactive[style*="cursor: nwse-resize;"] { cursor: var(--cursor-nwse-resize) !important; }
+canvas.interactive[style*="cursor: nesw-resize;"] { cursor: var(--cursor-nesw-resize) !important; }
