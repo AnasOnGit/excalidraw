@@ -22,12 +22,12 @@ const SHAPES: Record<string, [d: string, width: number, filled?: boolean, crease
   "ew-resize": [DOUBLE, 2], "ns-resize": [DOUBLE, 2], "nwse-resize": [DOUBLE, 2], "nesw-resize": [DOUBLE, 2],
 };
 const TURNS: Record<string, number> = { "ns-resize": 90, "nwse-resize": 45, "nesw-resize": -45 };
-// Kept at 32px or less: browsers drop a bigger cursor near the edge of the window. The thin dark edge keeps it visible on white.
+// Kept at 32px or less: browsers drop a bigger cursor near the edge of the window. The dark outline shows on light drawings, the thin white one around it on dark ones.
 function cursorUrl(name: string, hue: number) {
   const [d, width, filled, creases] = SHAPES[name];
   const line = (color: string, w: number, fill = filled ? color : "none") => `<path d="${d}" fill="${fill}" stroke="${color}" stroke-width="${w}"/>`;
-  return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="${VIEW[name] ?? "-16 -16"} 32 32" stroke-linejoin="round" stroke-linecap="round"><g transform="rotate(${TURNS[name] ?? 0})">`
-    + line("#5a6570", width + 5) + line("#fff", width + 4, "#fff") + line(colorOf(hue), width) + (creases ? `<path d="${creases}" stroke="#5a6570"/>` : "") + "</g></svg>");
+  return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="${VIEW[name] ?? "-16 -16"} 32 32" stroke-linejoin="round" stroke-linecap="round"><g transform="rotate(${TURNS[name] ?? 0}) scale(.8)">`
+    + line("#fff", width + 5) + line("#17324d", width + 3, name === "not-allowed" ? "#17324d" : undefined) + line(colorOf(hue), width) + (creases ? `<path d="${creases}" stroke="#17324d"/>` : "") + "</g></svg>");
 }
 const VIEW: Record<string, string> = { arrow: "-5 -5", pointer: "-12 -5" };
 
@@ -86,7 +86,7 @@ function setHue(next: number) {
 
 // onName is left out where there is no name to change
 export function CursorDialog({ name = "", onName, onClose }: { name?: string; onName?: (name: string) => Promise<unknown>; onClose: () => void }) {
-  const [color, setColor] = useState(hue);
+  const color = useHue(); // a new color applies right away, here and for the others on the board
   const [text, setText] = useState(name);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -99,7 +99,6 @@ export function CursorDialog({ name = "", onName, onClose }: { name?: string; on
         setBusy(true);
         try {
           if (onName && next !== name) await onName(next);
-          setHue(color);
           onClose();
         } catch (x: any) { setError(x.message); setBusy(false); }
       }}>
@@ -111,10 +110,10 @@ export function CursorDialog({ name = "", onName, onClose }: { name?: string; on
         {onName && <label>Your name<input value={text} onChange={(e) => setText(e.target.value)} maxLength={40} required /></label>}
         <fieldset className="emojis">
           <legend>Color</legend>
-          {COLORS.map(([h, label]) => <label key={h} title={label}><input type="radio" name="hue" aria-label={label} checked={h === color} onChange={() => setColor(h)} /><span className="swatch" style={{ background: colorOf(h) }} /></label>)}
+          {COLORS.map(([h, label]) => <label key={h} title={label}><input type="radio" name="hue" aria-label={label} checked={h === color} onChange={() => setHue(h)} /><span className="swatch" style={{ background: colorOf(h) }} /></label>)}
         </fieldset>
         {error && <p className="error" role="alert">{error}</p>}
-        <footer><button className="primary" disabled={busy}>Save</button></footer>
+        <footer><button className="primary" disabled={busy}>Done</button></footer>
       </form>
     </Dialog>
   );

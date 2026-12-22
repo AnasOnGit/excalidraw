@@ -430,7 +430,7 @@ async function route(req: Request): Promise<Response> {
 
   if (path === "/api/folders" && method === "POST") {
     const body = (await req.json().catch(() => ({}))) as any;
-    const name = cleanName(body.name, 60), emoji = cleanName(body.emoji, 16);
+    const name = cleanName(body.name, 60), emoji = cleanName(body.emoji, 40);
     if (!name) return err(400, "Enter a name");
     if (emoji && !EMOJI.test(emoji)) return err(400, "Pick an emoji");
     const space = await spaceFor(user, body.workspace, body.private);
@@ -448,7 +448,7 @@ async function route(req: Request): Promise<Response> {
     const from = cleanName(body.from, 60);
     if (!from) return err(400, "Pick a folder");
     const to = cleanName(body.to, 60);
-    const emoji = body.emoji === undefined ? undefined : cleanName(body.emoji, 16);
+    const emoji = body.emoji === undefined ? undefined : cleanName(body.emoji, 40);
     if (emoji && !EMOJI.test(emoji)) return err(400, "Pick an emoji");
     const space = await spaceFor(user, body.workspace, body.private);
     if (space instanceof Response) return space;
