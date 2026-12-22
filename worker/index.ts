@@ -188,9 +188,18 @@ async function workspaces(req: Request, path: string, user: User): Promise<Respo
   const method = req.method;
   const body = (method === "POST" || method === "PATCH" ? await req.json().catch(() => ({})) : {}) as any;
   const role = (["owner", "editor", "viewer"] as const).find((r) => r === body.role);
-  if (path === "/api/workspaces" && method === "GET") {
-    const { results } = await db().prepare("SELECT w.id, w.name, m.role FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? ORDER BY w.name COLLATE NOCASE").bind(user.id).all();
-    return json(results);
+  if (path === "/api/workspaces" && method === "GET") { // the personal one first, without an id
+    const [me, teams] = await db().batch<any>([
+      db().prepare("SELECT workspace FROM users WHERE id = ?").bind(user.id),
+      db().prepare("SELECT w.id, w.name, m.role FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? ORDER BY w.name COLLATE NOCASE").bind(user.id),
+    ]);
+    return json([{ id: "", name: me.results[0].workspace || "Personal", role: "owner" }, ...teams.results]);
+  }
+  if (path === "/api/workspaces" && method === "PATCH") {
+    const name = cleanName(body.name, 60);
+    if (!name) return err(400, "Enter a name");
+    await db().prepare("UPDATE users SET workspace = ? WHERE id = ?").bind(name, user.id).run();
+    return json({ id: "", name });
   }
   if (path === "/api/workspaces" && method === "POST") {
     const id = "w-" + crypto.randomUUID(), name = cleanName(body.name, 60);
@@ -223,17 +232,19 @@ async function workspaces(req: Request, path: string, user: User): Promise<Respo
     await db().prepare("UPDATE workspaces SET name = ? WHERE id = ?").bind(name, id).run();
     return json({ id, name });
   }
-  if (!part && method === "DELETE") {
-    const [gone] = await db().batch([
-      db().prepare("DELETE FROM workspaces WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM boards WHERE space = ?1)").bind(id),
-      // The rest only happens once the workspace is gone. Private boards go to the personal boards of whoever made them.
-      db().prepare("INSERT OR IGNORE INTO folders (owner_id, name, emoji) SELECT substr(owner_id, 40), name, emoji FROM folders WHERE owner_id > ?1 || ':' AND owner_id < ?1 || ';' AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)").bind(id),
-      db().prepare("DELETE FROM folders WHERE owner_id >= ?1 AND owner_id < ?1 || ';' AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)").bind(id),
-      db().prepare("UPDATE boards SET space = owner_id WHERE space > ?1 || ':' AND space < ?1 || ';' AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)").bind(id),
-      db().prepare("DELETE FROM invites WHERE workspace_id = ?1 AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)").bind(id),
-      db().prepare("DELETE FROM members WHERE workspace_id = ?1 AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)").bind(id),
+  if (!part && method === "DELETE") { // nobody's work is lost: every board goes back to the personal boards of whoever made it, in the same folder
+    const { results } = await db().prepare("SELECT id FROM boards WHERE space >= ?1 AND space < ?1 || ';' AND deleted = 0 ORDER BY updated DESC LIMIT 900").bind(id).all<{ id: string }>();
+    await db().batch([
+      db().prepare("DELETE FROM workspaces WHERE id = ?").bind(id),
+      db().prepare("DELETE FROM members WHERE workspace_id = ?").bind(id),
+      db().prepare("DELETE FROM invites WHERE workspace_id = ?").bind(id),
+      db().prepare("INSERT OR IGNORE INTO folders (owner_id, name, emoji) SELECT DISTINCT b.owner_id, f.name, f.emoji FROM boards b JOIN folders f ON f.owner_id = b.space AND f.name = b.folder WHERE b.space = ?").bind(id),
+      db().prepare("INSERT OR IGNORE INTO folders (owner_id, name, emoji) SELECT substr(owner_id, 40), name, emoji FROM folders WHERE owner_id >= ?1 || ':' AND owner_id < ?1 || ';'").bind(id),
+      db().prepare("DELETE FROM folders WHERE owner_id >= ?1 AND owner_id < ?1 || ';'").bind(id),
+      db().prepare("UPDATE boards SET space = owner_id WHERE space >= ?1 AND space < ?1 || ';'").bind(id),
     ]);
-    return gone.meta.changes ? json({}) : err(409, "Move its boards somewhere else or delete them first, and empty its Trash");
+    await refreshRooms(results.map((b) => b.id));
+    return json({});
   }
 
   if (part === "members" && which && (method === "DELETE" || (method === "PATCH" && role))) {

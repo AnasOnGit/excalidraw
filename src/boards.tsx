@@ -5,7 +5,7 @@ import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 import { Menu } from "./Menu";
 import { ShareDialog } from "./Share";
-import { WorkspaceDialog, WorkspaceMenu, inWorkspace, setWorkspace, useWorkspace, type Team } from "./workspaces";
+import { DeleteWorkspace, WorkspaceDialog, WorkspaceMenu, inWorkspace, setWorkspace, useWorkspace, type Team } from "./workspaces";
 import { remember } from "./offline";
 
 // What the boards page and the sidebar share: the lists, the menus of a board and a folder, and their dialogs
@@ -15,7 +15,7 @@ export type BoardItem = { id: string; name: string; created: number; updated: nu
 export type Folder = { key: string; name: string; emoji: string; private: number };
 const keyOf = (name: string, priv: unknown) => (priv && name ? " " + name : name);
 const place = (key: string) => ({ folder: key.trim(), private: key.startsWith(" ") }); // what the server calls it
-type Open = { kind: "new"; folder: string } | { kind: "newFolder" } | { kind: "move" | "share" | "rename"; board: BoardItem } | { kind: "editFolder"; folder: Folder } | { kind: "newTeam" | "team" } | null;
+type Open = { kind: "new"; folder: string } | { kind: "newFolder" } | { kind: "move" | "share" | "rename"; board: BoardItem } | { kind: "editFolder"; folder: Folder } | { kind: "newTeam" | "team" | "renameTeam" | "deleteTeam" } | null;
 
 const BOARD_DRAG = "application/x-board"; // a board being dragged
 const EMOJIS = ["⭐", "🚀", "💡", "🎨", "📐", "🗺️", "📚", "🧪", "🛠️", "💼", "🏠", "❤️", "🔥", "🎯", "🌱"];
@@ -49,6 +49,7 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
   const workspace = useWorkspace();
   const [lists, setLists] = useState<{ of: string; boards: BoardItem[]; folders: Folder[] } | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
+  const [personal, setPersonal] = useState("Personal"); // what this person calls their own workspace
   const { boards, folders } = lists?.of === workspace ? lists : { boards: null, folders: null }; // not those of the workspace just left
   const team = teams.find((t) => t.id === workspace);
   const canAdd = !workspace || (!!team && team.role !== "viewer");
@@ -69,7 +70,8 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
     const role = t.find((x) => x.id === workspace)?.role ?? "owner";
     const items = b.map((x) => ({ ...x, folder: keyOf(x.folder, x.private) }));
     setLists({ of: workspace, boards: items, folders: f.map((x) => ({ ...x, key: keyOf(x.name, x.private) })).sort((x, y) => x.name.localeCompare(y.name)) });
-    setTeams(t);
+    setTeams(t.filter((x) => x.id));
+    setPersonal(t.find((x) => !x.id)?.name ?? "Personal");
     // What the server answers for each board, so it opens offline too
     for (const x of b) {
       const edit = role !== "viewer" || !!x.private;
@@ -106,7 +108,7 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
     if (board.id === current) await openBoard.save();
     await api(`/api/boards/${board.id}`, { workspace: to, ...place(folder) }, "PATCH");
     await load();
-    if (to !== workspace) setNote({ text: `Moved “${board.name}” to ${teams.find((t) => t.id === to)?.name ?? "Personal"}` });
+    if (to !== workspace) setNote({ text: `Moved “${board.name}” to ${teams.find((t) => t.id === to)?.name ?? personal}` });
   };
   const lock = async (board: BoardItem) => { if (board.id === current) await openBoard.save(); await patch(board, { locked: board.locked ? 0 : 1 }); };
   const duplicate = (board: BoardItem) => run(`“${board.name}” wasn't duplicated`, async () => {
@@ -203,11 +205,16 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
       )}
       {open?.kind === "share" && <ShareDialog boardId={open.board.id} name={open.board.name} owner members={team && (open.board.private ? "Only you" : `Members of ${team.name}`)} onClose={() => { setOpen(null); load(); }} />}
       {open?.kind === "move" && <MoveDialog board={open.board} folders={(folders ?? []).filter((f) => !f.private || open.board.mine)} everyone={team?.name}
-        places={open.board.mine ? [{ id: "", name: "Personal", role: "owner" as const }, ...teams].filter((t) => t.id !== workspace && t.role !== "viewer") : []} onClose={() => setOpen(null)} onMove={(to, place) => move(open.board, to, place)} />}
+        places={open.board.mine ? [{ id: "", name: personal, role: "owner" as const }, ...teams].filter((t) => t.id !== workspace && t.role !== "viewer") : []} onClose={() => setOpen(null)} onMove={(to, place) => move(open.board, to, place)} />}
       {open?.kind === "newTeam" && (
         <NameDialog title="New workspace" label="Workspace name" initial="" action="Create workspace" max={60} note="Boards and folders in it are shared with the people you invite." onClose={() => setOpen(null)}
           onSave={async (name) => { const { id } = await api("/api/workspaces", { name }); setTeams((all) => [...all, { id, name, role: "owner" }]); onFolder(null, ""); setWorkspace(id); setOpen({ kind: "team" }); }} />
       )}
+      {open?.kind === "renameTeam" && (
+        <NameDialog title="Rename workspace" label="Workspace name" initial={team?.name ?? personal} action="Rename workspace" max={60} note={team ? "Everyone in it sees the new name." : "Only you see this name."} onClose={() => setOpen(null)}
+          onSave={async (name) => { await api("/api/workspaces" + (team ? "/" + team.id : ""), { name }, "PATCH"); await load(); setOpen(null); }} />
+      )}
+      {open?.kind === "deleteTeam" && team && <DeleteWorkspace team={team} onClose={() => setOpen(null)} onDone={() => { setOpen(null); onFolder(null, ""); }} />}
       {open?.kind === "team" && team && <WorkspaceDialog key={team.id} team={team} onChange={load} onClose={() => setOpen(null)} />}
     </>
   );
@@ -217,7 +224,7 @@ export function useBoards({ current, onFolder }: { current?: string; onFolder: (
       {note && <p className="note" role="status"><span>{note.text}</span>{note.undo && <button className="link" onClick={note.undo}>Undo</button>}</p>}
     </>
   );
-  const switcher = <WorkspaceMenu teams={teams} workspace={workspace} onSwitch={() => onFolder(null, "")} onNew={() => setOpen({ kind: "newTeam" })} onManage={() => setOpen({ kind: "team" })} />;
+  const switcher = <WorkspaceMenu teams={teams} personal={personal} workspace={workspace} onSwitch={() => onFolder(null, "")} onOpen={(kind) => setOpen({ kind })} />;
   const byline = (b: BoardItem) => (team && !b.private ? `${b.mine ? "You" : b.author}, ` : "");
   return { workspace, canAdd, manages, switcher, byline, boards, folders, load, change, rename, create, dragBoard, dropTarget, boardMenu, folderMenu, dialogs, messages, setOpen, setError };
 }
