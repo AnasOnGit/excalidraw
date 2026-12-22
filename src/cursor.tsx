@@ -43,15 +43,15 @@ export function idForHue(person: string, hue: number) {
 }
 
 // The other people's cursors. Excalidraw's own are part of its canvas, which dark mode inverts, so nobody would see the color that was picked.
-export type Person = { pointer?: { x: number; y: number }; button?: string; username?: string; hue: number };
-export function OtherCursors({ xapi }: { xapi: ExcalidrawImperativeAPI }) {
+export type Person = { pointer?: { x: number; y: number; level?: string }; button?: string; username?: string; hue: number };
+export function OtherCursors({ xapi, level }: { xapi: ExcalidrawImperativeAPI; level: string }) {
   const view = useViewport(xapi);
   const [people, setPeople] = useState(() => xapi.getAppState().collaborators);
   useEffect(() => xapi.onChange((_, s) => setPeople(s.collaborators)), [xapi]);
   return (
     <div className="others" aria-hidden="true">
       {[...people as unknown as Map<string, Person>].map(([id, { pointer, button, username, hue }]) => {
-        if (!pointer) return null;
+        if (!pointer || (pointer.level ?? "") !== level) return null; // or they are inside another block
         const x = (pointer.x + view.x) * view.zoom, y = (pointer.y + view.y) * view.zoom;
         const left = Math.min(Math.max(x, 0), view.width - 11), top = Math.min(Math.max(y, 0), view.height - 14);
         const away = x !== left || y !== top; // outside the screen: a faint arrow at its edge

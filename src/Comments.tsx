@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { api } from "./api";
 import { Icon } from "./Icon";
+import type { Levels } from "./levels";
 
-type Comment = { id: string; parent: string | null; author: string; x: number; y: number; text: string; created: number; resolved: number; canDelete: boolean };
+type Comment = { id: string; parent: string | null; level: string; author: string; x: number; y: number; text: string; created: number; resolved: number; canDelete: boolean };
 type Props = {
   xapi: ExcalidrawImperativeAPI;
+  levels: Levels;
   url: string; // where this board's comments live
   revision: number; // goes up whenever they may have changed
   username: string;
@@ -35,7 +37,7 @@ export function useViewport(xapi: ExcalidrawImperativeAPI) {
   return view;
 }
 
-export function Comments({ xapi, url, revision, username, canComment, panel, onPanel }: Props) {
+export function Comments({ xapi, levels, url, revision, username, canComment, panel, onPanel }: Props) {
   const [all, setAll] = useState<Comment[]>([]);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(""); // id of the open thread
@@ -115,9 +117,13 @@ export function Comments({ xapi, url, revision, username, canComment, panel, onP
     };
   };
   const show = (c: Comment) => {
+    if (c.level !== levels.level) {
+      if (c.level && !levels.has(c.level)) return xapi.setToast({ message: "The block this comment was in has been deleted." });
+      levels.go(c.level, { x: c.x, y: c.y, zoom: 1 });
+    }
+    else xapi.updateScene({ appState: { scrollX: view.width / 2 / view.zoom - c.x, scrollY: view.height / 2 / view.zoom - c.y } });
     setOpen(c.id);
     setDraft(null);
-    xapi.updateScene({ appState: { scrollX: view.width / 2 / view.zoom - c.x, scrollY: view.height / 2 / view.zoom - c.y } });
     if (view.width < 760) onPanel(false); // no room for both
   };
 
@@ -129,7 +135,7 @@ export function Comments({ xapi, url, revision, username, canComment, panel, onP
         setDraft({ x: (e.clientX - r.left) / view.zoom - view.x, y: (e.clientY - r.top) / view.zoom - view.y });
         setPlacing(false);
       }}>
-        {threads.map((c) => (
+        {threads.filter((c) => c.level === levels.level).map((c) => (
           <button key={c.id} className={"pin" + (c.resolved ? " done" : "") + (moving?.id === c.id ? " moving" : "")} style={toScreen(at(c))} {...draggable(c)} {...arrowKeys(c)}
             title={canComment ? "Drag to move" : undefined} aria-description={canComment ? "Press the arrow keys to move it" : undefined} aria-label={`Comment by ${c.author}: ${c.text.slice(0, 60)}`}
             aria-expanded={open === c.id} onClick={(e) => { e.stopPropagation(); if (grab.current?.moved) { grab.current = null; return; } setPlacing(false); setDraft(null); setOpen(open === c.id ? "" : c.id); }}>
@@ -144,11 +150,11 @@ export function Comments({ xapi, url, revision, username, canComment, panel, onP
         <section className="card" style={beside(draft)} aria-label="New comment">
           <header><h3>New comment</h3><button className="icon" title="Cancel" aria-label="Cancel" onClick={() => setDraft(null)}><Icon name="close" /></button></header>
           <Write label="Write a comment" action="Add comment" onCancel={() => setDraft(null)}
-            onSend={async (text) => { await send("", { ...draft, text, name: username }, "POST"); setDraft(null); }} />
+            onSend={async (text) => { await send("", { ...draft, level: levels.level, text, name: username }, "POST"); setDraft(null); }} />
         </section>
       )}
 
-      {thread && !draft && (
+      {thread && !draft && thread.level === levels.level && (
         <section className="card" style={beside(at(thread))} aria-label={`Comments started by ${thread.author}`}
           onKeyDown={(e) => { if (e.key === "Escape") setOpen(""); }}>
           <header className={canComment ? "handle" : undefined} {...draggable(thread)}>

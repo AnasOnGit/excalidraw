@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject, type ReactNode } from "react";
-import { Excalidraw, reconcileElements, CaptureUpdateAction, loadFromBlob, useDevice, useHandleLibrary } from "@excalidraw/excalidraw";
+import { Excalidraw, CaptureUpdateAction, loadFromBlob, useDevice, useHandleLibrary } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { api, openBoard, takePendingFile } from "./api";
@@ -7,6 +7,7 @@ import { Comments } from "./Comments";
 import { Icon } from "./Icon";
 import { CursorDialog, OtherCursors, idForHue, useHue } from "./cursor";
 import { useShapeMenu } from "./contextMenu";
+import { Inside, useLevels } from "./levels";
 import { boardPath, draftName, recall, remember } from "./offline";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
@@ -128,7 +129,8 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
   }, []);
 
   useWheelZoom(xapi, wrapper);
-  useShapeMenu(xapi, wrapper);
+  const levels = useLevels(xapi, wrapper);
+  useShapeMenu(xapi, wrapper, levels, !view);
   const [present, presentation] = usePresent(xapi);
 
   const infoUrl = boardPath(boardId ?? shareToken!);
@@ -140,7 +142,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
   // forced: on Save, on leaving and on reconnecting. Returns whether anything was sent.
   const sync = (force = false) => {
     if (view || !xapi || !wrapper.current) return false; // once the board has ended the editor is gone, and its empty scene would read as "all deleted"
-    const scene = xapi.getSceneElementsIncludingDeleted();
+    const scene = levels.all();
     const inScene = new Set(scene.map((e) => e.id));
     const changed: any[] = scene.filter((e) => known.current.get(e.id)?.version !== e.version);
     // Elements that vanished from the scene (e.g. a file was opened over it) are sent as deleted
@@ -253,9 +255,10 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
     const have = xapi.getFiles();
     const base = infoUrl + "/files/";
     // The server deletes images some time after they leave the drawing, so one that comes back by undo is sent again
-    const used = new Set<string>(xapi.getSceneElements().map((e: any) => e.fileId));
+    const elements = levels.all().filter((e) => !e.isDeleted);
+    const used = new Set<string>(elements.map((e) => e.fileId));
     for (const ids of [uploaded.current, uploading.current]) for (const id of ids) if (!used.has(id)) ids.delete(id);
-    for (const e of xapi.getSceneElements()) {
+    for (const e of elements) {
       if (e.type !== "image" || !e.fileId) continue;
       const id = e.fileId;
       const file = have[id];
@@ -300,11 +303,11 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       for (const e of merged.values()) known.current.set(e.id, { ...e });
       if (!view) for (const [id, { e }] of draft.current!) if (!(merged.get(id)?.version > e.version)) merged.set(id, e);
       if (!kept && !merged.size) xapi.setToast({ message: "This board hasn't been opened on this device before, so what's on it will show once you're online.", duration: 10_000 });
-      xapi.updateScene({ elements: [...merged.values()], captureUpdate: CaptureUpdateAction.NEVER });
+      xapi.updateScene({ elements: levels.show([...merged.values()]), captureUpdate: CaptureUpdateAction.NEVER });
       xapi.scrollToContent(undefined, { fitToContent: true });
       syncFiles();
     };
-    const keepScene = () => remember(infoUrl + "/scene", xapi.getSceneElements());
+    const keepScene = () => remember(infoUrl + "/scene", levels.all().filter((e) => !e.isDeleted));
     // Offline or server restarting: keep trying. Told no (link cancelled, signed out...): stop and say so.
     const retry = () => {
       if (stopped) return;
@@ -339,17 +342,17 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
             for (const [id, d] of draft.current!) if (known.current.get(id)?.version >= d.e.version) draft.current!.delete(id);
             writeDraft();
           }
-          const scene = xapi.getSceneElementsIncludingDeleted();
-          const newest = new Map<string, any>(scene.map((e) => [e.id, e]));
+          const newest = new Map<string, any>(levels.all().map((e) => [e.id, e]));
           if (first) for (const [id, { e }] of draft.current!) if (!(newest.get(id)?.version >= e.version)) newest.set(id, e);
           const local = [...newest.values()];
           // Someone who can only look sees exactly what the server has, not edits that are still waiting in this browser
-          const elements = view && msg.full ? msg.elements : reconcileElements(local as any, msg.elements, xapi.getAppState());
+          const elements = view && msg.full ? levels.show(msg.elements) : levels.merge(local, msg.elements);
           xapi.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
           if (first) {
             first = false;
             if (!shown && !opened.current) xapi.scrollToContent(undefined, { fitToContent: true });
             opened.current = true;
+            if (!view) levels.tidy();
             const file = boardId && takePendingFile();
             if (file) await openFile(file);
           }
@@ -397,7 +400,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
           requested.current.delete(msg.id);
           syncFiles();
         } else if (msg.type === "pointer") {
-          collaborators.set(msg.id, { pointer: { ...msg.pointer, renderCursor: false }, button: msg.button, username: msg.username, hue: msg.hue ?? 210, id: idForHue(msg.id, msg.hue) }); // drawn by OtherCursors
+          collaborators.set(msg.id, { pointer: { ...msg.pointer, renderCursor: false, ...((msg.pointer?.level ?? "") !== levels.level && { tool: "pointer" }) }, button: msg.button, username: msg.username, hue: msg.hue ?? 210, id: idForHue(msg.id, msg.hue) }); // drawn by OtherCursors
           xapi.updateScene({ collaborators: new Map(collaborators) });
         } else if (msg.type === "leave") {
           collaborators.delete(msg.id);
@@ -450,22 +453,24 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
         autoFocus
         theme={theme}
         langCode={lang}
-        UIOptions={{ canvasActions: { toggleTheme: true } }}
+        UIOptions={{ canvasActions: { toggleTheme: true, export: false, saveToActiveFile: false } }}
         isCollaborating={!view}
         viewModeEnabled={view}
         name={info?.name}
+        onDuplicate={levels.onDuplicate}
         onChange={(_, appState) => { setTheme(appState.theme); queueSync(); }}
-        onPointerUpdate={({ pointer, button }) => { if (!view) sendPointer({ pointer, button }); }}
+        onPointerUpdate={({ pointer, button }) => { if (!view) sendPointer({ pointer: { ...pointer, level: levels.level }, button }); }}
         renderTopRightUI={() => bar}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={boardId ? toggleBoards : undefined} onCursor={() => setStyling(true)} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save(info?.name)} onBoards={boardId ? toggleBoards : undefined} onCursor={() => setStyling(true)} />
         {view && <PhoneOnly>{bar}</PhoneOnly>}
       </Excalidraw>
       {!boardId && <HomeLink href="#" label="Home" />}
       {presentation}
       {styling && <CursorDialog name={username} onName={username ? onName : undefined} onClose={() => setStyling(false)} />}
-      {xapi && <OtherCursors xapi={xapi} />}
-      {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={canEdit} panel={commentsOpen} onPanel={setCommentsOpen} />}
+      {xapi && <OtherCursors xapi={xapi} level={levels.level} />}
+      {xapi && <Inside levels={levels} xapi={xapi} view={view} name={info?.name ?? "Board"} />}
+      {xapi && <Comments xapi={xapi} levels={levels} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={canEdit} panel={commentsOpen} onPanel={setCommentsOpen} />}
       {sharing && boardId && <ShareDialog boardId={boardId} name={info?.name ?? "board"} owner={!!info?.owner} members={info?.workspace ? (info.private ? "Only you" : `Members of ${info.workspaceName}`) : undefined} onClose={() => setSharing(false)} />}
     </div>
   );

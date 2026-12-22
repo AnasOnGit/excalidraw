@@ -417,6 +417,31 @@ kbd { font: 400 13px/1 var(--font); color: var(--ink-soft); padding: 4px 6px; ba
   .drawer { animation: none; }
 }
 
+/* Drawings inside blocks (levels.tsx) */
+.levels { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.levels .inside { position: absolute; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
+.levels .inside i { position: absolute; inset: 0; }
+.levels .inside img { position: relative; max-width: none; }
+.open-inside { position: absolute; width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); color: var(--ink); pointer-events: auto; }
+.open-inside svg { width: 18px; height: 18px; }
+.open-inside:hover { border-color: var(--ink); }
+.levels.ghost { animation: fade-out .25s ease-out forwards; }
+.levels.ghost canvas { position: absolute; inset: 0; }
+@keyframes fade-out { to { opacity: 0; } }
+.level-path { position: absolute; z-index: 3; top: 104px; left: 50%; translate: -50%; display: flex; align-items: center; gap: 4px; max-width: min(560px, calc(100% - 32px)); padding: 4px 12px 4px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--sheet); color: var(--ink); font-size: 15px; }
+.level-path button { min-height: 32px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--ink-soft); font: inherit; }
+.level-path button:hover { color: var(--ink); background: var(--line); }
+.level-path .icon { display: grid; place-items: center; width: 32px; }
+.level-path svg { width: 20px; height: 20px; }
+.level-path ol { display: flex; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.level-path li { display: flex; align-items: center; min-width: 0; }
+.level-path li + li::before { content: "›"; padding: 0 2px; color: var(--ink-soft); }
+.level-path li > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.level-path span { padding: 0 2px; }
+:is(.open-inside, .level-path button):focus-visible { outline: 3px solid var(--ink); outline-offset: 1px; }
+.editor:has(.excalidraw--mobile) .level-path { top: 120px; left: 16px; translate: none; max-width: calc(100% - 68px); }
+.editor:has(.zen-mode) :is(.level-path, .open-inside) { display: none; }
+
 /* Cursors, all in the same style (cursor.tsx). They have to win over the editor's own, so every element takes its parent's unless it's listed here. */
 :root { cursor: var(--cursor-arrow, default) !important; }
 :not(canvas) { cursor: inherit !important; }

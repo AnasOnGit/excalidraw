@@ -3,6 +3,8 @@ import { flushSync } from "react-dom";
 import { getCommonBounds, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { PATHS } from "./Icon";
+import { insideOf } from "./level";
+import type { Levels } from "./levels";
 
 // The editor's right-click menu has no icons. Each item carries its action's name, so a stylesheet can add them.
 const FRAME = "M6 3v14M14 3v14M3 6h14M3 14h14", T = "M5 6V4.5h10V6M10 4.5v11M8 15.5h4", LOCK = "M5.5 9h9a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z", BRUSH = "M4 4h10v4H4zM14 6h2.5v4.5H10V13M8.75 13h2.5v4h-2.5z", LINK = PATHS.link;
@@ -36,6 +38,7 @@ const ICONS: Record<string, string> = {
   hyperlink: LINK,
   copyElementLink: LINK,
   duplicateSelection: PATHS.copy,
+  detailsInside: PATHS.inside,
   toggleElementLock: LOCK + "M7 9V6.500a3 3 0 0 1 6 0V9",
   unlockAllElements: LOCK + "M7 9V6.500a3 3 0 0 1 5.800-1",
   deleteSelectedElements: PATHS.trash,
@@ -51,7 +54,7 @@ document.head.appendChild(document.createElement("style")).textContent = Object.
 
 // The editor treats the inside of an unfilled shape as empty canvas, so right-clicking there offered no Lock, Copy or Delete.
 // Selecting the shape first gives it its own menu.
-export function useShapeMenu(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObject<HTMLDivElement | null>) {
+export function useShapeMenu(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObject<HTMLDivElement | null>, levels: Levels, canEdit: boolean) {
   useEffect(() => {
     const el = wrapper.current;
     if (!xapi || !el) return;
@@ -69,7 +72,30 @@ export function useShapeMenu(xapi: ExcalidrawImperativeAPI | null, wrapper: RefO
       const ids = group ? elements.filter((s) => s.groupIds.includes(group)).map((s) => s.id) : [shape.id];
       flushSync(() => xapi.updateScene({ appState: { selectedElementIds: Object.fromEntries(ids.map((id) => [id, true as const])), selectedGroupIds: group ? { [group]: true } : {} } }));
     };
+    // The editor has no way to add to this menu, so the item is put in once it is there. Should an update rename the menu,
+    // the button on a selected block still does the same.
+    const onOpened = (e: MouseEvent) => {
+      if (!(e.target instanceof HTMLCanvasElement)) return;
+      requestAnimationFrame(() => setTimeout(() => {
+        const menu = el.querySelector(".context-menu"), block = menu && levels.selected();
+        if (!block || (!canEdit && !levels.contents(block).length) || menu.querySelector('[data-testid="detailsInside"]')) return;
+        const item = document.createElement("li"), button = document.createElement("button"), label = document.createElement("div");
+        item.dataset.testid = "detailsInside";
+        button.type = "button";
+        button.className = "context-menu-item";
+        label.className = "context-menu-item__label";
+        label.textContent = insideOf(block) && levels.contents(block).length ? "Open details inside" : "Add details inside";
+        button.appendChild(label);
+        item.appendChild(button);
+        item.onclick = () => levels.open(block);
+        const line = document.createElement("hr");
+        line.className = "context-menu-item-separator";
+        menu.insertBefore(line, menu.firstChild);
+        menu.insertBefore(item, line);
+      }));
+    };
     el.addEventListener("contextmenu", onMenu, { capture: true });
-    return () => el.removeEventListener("contextmenu", onMenu, { capture: true });
-  }, [xapi]);
+    el.addEventListener("contextmenu", onOpened);
+    return () => { el.removeEventListener("contextmenu", onMenu, { capture: true }); el.removeEventListener("contextmenu", onOpened); };
+  }, [xapi, canEdit]);
 }
