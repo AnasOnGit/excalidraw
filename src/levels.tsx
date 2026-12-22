@@ -19,6 +19,7 @@ export class Levels {
   level = ""; // the drawing on screen
   rest = new Map<string, El>(); // elements of all the others
   moved = () => {}; // called after going in or out
+  private frame?: { scale: number; mx: number; my: number }; // how this drawing sat in its block when we came in: drawing here must not move or resize what is around it
   locked = localStorage.getItem("lockInside") === "1"; // stay in the block however far you zoom out or move
   private groups?: Map<string, El[]>;
   lock = (on: boolean) => { this.locked = on; localStorage.setItem("lockInside", on ? "1" : ""); this.moved(); };
@@ -127,7 +128,11 @@ export class Levels {
     this.fade();
     const all = this.all();
     this.level = level;
-    const elements = this.show(all);
+    const elements = this.show(all), block = level && this.owner(level);
+    if (block) {
+      const { scale, mx, my } = this.fit(block, elements.filter((e) => !e.isDeleted));
+      this.frame = { scale, mx, my };
+    }
     if (!to) {
       const [l, t, r, b] = boundsOf(elements.filter((e) => !e.isDeleted));
       to = { x: (l + r) / 2, y: (t + b) / 2, zoom: Math.min(1, s.width / (r - l + 200), s.height / (b - t + 200)) };
@@ -145,11 +150,17 @@ export class Levels {
     const contents = this.contents(block), f = this.fit(block, contents);
     this.go(insideOf(block)!, goIn(f, from ?? { x: f.cx, y: f.cy, zoom: 1 / f.full }));
   };
+  /** Where the block we are in lies around its drawing, how much of the screen the two take at 100%, and their edges */
+  within = (block: El) => {
+    const drawn = this.api!.getSceneElements() as El[], now = this.fit(block, drawn), f = { ...now, ...this.frame };
+    const w = f.w / f.scale / 2, h = f.h / f.scale / 2, [l, t, r, b] = drawn.length ? boundsOf(drawn) : [f.mx, f.my, f.mx, f.my];
+    return { f, fills: now.full / now.scale, box: [Math.min(l, f.mx - w), Math.min(t, f.my - h), Math.max(r, f.mx + w), Math.max(b, f.my + h)] };
+  };
   /** Back to the drawing around this one, at the same spot when zooming, else with its block in the middle */
   leave = (from?: View) => {
     const block = this.owner(this.level);
     if (!block || block.isDeleted) return this.go("");
-    const f = this.fit(block, this.api!.getSceneElements() as El[]);
+    const { f } = this.within(block);
     this.go(levelOf(block), from ? goOut(f, from) : { x: f.cx, y: f.cy, zoom: Math.min(1, 0.5 / f.full) });
   };
   /** Along the path at the top, to one of the drawings around this one */
@@ -181,9 +192,9 @@ export class Levels {
     if (this.level && this.locked) return;
     const around = this.level && this.owner(this.level);
     if (around && zoomed <= 0) {
-      const f = this.fit(around, this.api!.getSceneElements() as El[]);
-      const gone = Math.abs(v.x - f.mx) > f.w / f.scale / 2 + s.width / v.zoom / 2 || Math.abs(v.y - f.my) > f.h / f.scale / 2 + s.height / v.zoom / 2; // off the screen
-      if (gone || (zoomed && ((v.zoom / f.scale) * f.full < 0.5 || v.zoom <= 0.1))) return this.leave(v);
+      const { fills, box: [l, t, r, b] } = this.within(around), w = s.width / v.zoom / 2, h = s.height / v.zoom / 2;
+      const gone = v.x + w < l || v.x - w > r || v.y + h < t || v.y - h > b; // off the screen
+      if (gone || (zoomed && (v.zoom * fills < 0.5 || v.zoom <= 0.1))) return this.leave(v);
     }
     if (zoomed < 0) return;
     for (const block of [...(this.api!.getSceneElements() as El[])].reverse()) {
@@ -296,11 +307,12 @@ export function Inside({ levels, xapi, view, name }: { levels: Levels; xapi: Exc
   const path = levels.level ? levels.path() : [];
   const around = look.around ? levels.around() : undefined;
   let nearby = null;
-  const f = around && levels.fit(around.block, [...byId.values()]);
+  const { f, fills, box: [l, t, r, b] } = around ? levels.within(around.block) : { f: null, fills: 1, box: [0, 0, 0, 0] };
   // Only shown when looking for it: on the way out, or with the middle of the screen beside the block
-  const beside = f ? Math.max(Math.abs(screen.width / 2 - at(f.mx, f.my).left) - (f.w / f.scale) * screen.zoom / 2, Math.abs(screen.height / 2 - at(f.mx, f.my).top) - (f.h / f.scale) * screen.zoom / 2) / screen.width : 0;
-  const shown = f ? Math.min(1, Math.max((0.72 - (screen.zoom / f.scale) * f.full) / 0.12, (beside - 0.05) / 0.1)) : 0;
-  if (f && around.elements.length && screen.width && shown > 0) {
+  const x = screen.width / 2 / screen.zoom - screen.x, y = screen.height / 2 / screen.zoom - screen.y;
+  const beside = Math.max(l - x, x - r, t - y, y - b) * screen.zoom / screen.width;
+  const shown = Math.min(1, Math.max((0.72 - screen.zoom * fills) / 0.12, (beside - 0.05) / 0.1));
+  if (f && around?.elements.length && screen.width && shown > 0) {
     const scale = screen.zoom / f.scale, [l, t] = boundsOf(around.elements);
     const place = (x: number, y: number) => at(f.mx + (x - f.cx) / f.scale, f.my + (y - f.cy) / f.scale);
     const hole = place(f.cx - f.w / 2, f.cy - f.h / 2), w = f.w * scale, h = f.h * scale;
