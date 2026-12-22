@@ -1,5 +1,6 @@
 export const api = async (path: string, body?: unknown, method = body ? "POST" : "GET"): Promise<any> => {
-  const res = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined })
+    .catch(() => { throw new Error("You're offline. Connect to the internet and try again."); });
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || "Something went wrong"), { status: res.status });
   return data;

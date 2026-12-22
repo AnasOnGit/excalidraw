@@ -5,6 +5,7 @@ import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 import { Menu } from "./Menu";
 import { ShareDialog } from "./Share";
+import { remember, sendDrafts, useOnline } from "./offline";
 import { useTheme } from "./theme";
 import { localAsFile, readLocal, removeLocal } from "./local";
 
@@ -28,8 +29,9 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
   const [editing, setEditing] = useState(""); // id of the board being renamed
   const fileInput = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
-  const load = () => Promise.all([api("/api/boards"), api("/api/folders")]).then(([b, f]) => { setBoards(b); setFolders(f); }, (e) => setError(e.message));
-  useEffect(() => { load(); }, []);
+  const online = useOnline();
+  const load = () => Promise.all([api("/api/boards"), api("/api/folders")]).then(([b, f]) => { setBoards(b); setFolders(f); for (const { id, name } of b) remember(`/api/boards/${id}`, { id, name, owner: true }); }, (e) => setError(e.message));
+  useEffect(() => { load(); if (online) sendDrafts(); }, [online]);
 
   const create = async (name: string, file?: File) => {
     const b = await api("/api/boards", { name, folder });
@@ -117,6 +119,7 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
       </header>
 
       <main>
+        {!online && <p className="offline-note" role="status"><Icon name="offline" /><span>You're offline. You can keep drawing on boards you've seen on this device, and your changes are sent when you're back online. For something new, <a href="#local">draw in this browser</a>.</span></p>}
         {error && <p className="error" role="alert">{error}</p>}
 
         {folder && !searching && (

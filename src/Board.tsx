@@ -6,6 +6,8 @@ import { api, takePendingFile } from "./api";
 import { Comments } from "./Comments";
 import { BoardsDrawer, useBoardsDrawer } from "./Drawer";
 import { Icon } from "./Icon";
+import { useShapeMenu } from "./contextMenu";
+import { boardPath, draftName, recall, remember } from "./offline";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
 import { ShareDialog } from "./Share";
@@ -14,7 +16,7 @@ import { dropImage, getImage, putImage } from "./local";
 
 // boardId: signed-in user. shareToken: guest with a link, who may only view unless the link allows editing.
 type SaveState = "saved" | "unsaved" | "saving" | "failed" | "offline";
-const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", unsaved: "Save now", saving: "Saving", failed: "Not saved. Try again", offline: "Reconnecting" };
+const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", unsaved: "Save now", saving: "Saving", failed: "Not saved. Try again", offline: "Offline. Changes are kept in this browser and sent when you're back online" };
 
 type Props = { boardId: string; username: string; shareToken?: undefined; view?: false } | { shareToken: string; username: string; view: boolean; boardId?: undefined };
 
@@ -76,19 +78,24 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   const uploaded = useRef(new Set<string>()); // image ids the server has (or is being sent)
   // Edits the server hasn't stored yet, kept in this browser too: closing the tab offline or a server restart can't lose them.
   // They are merged by element version when the board is next opened, so an old copy never undoes newer work.
-  const draftKey = `draft:${boardId ?? shareToken}`;
+  const draftKey = draftName(boardId, shareToken);
+  const live = useRef(false); // others are on the board
+  const [others, setOthers] = useState(false); // the same, for display
+  const lastSave = useRef(0); // when we last asked the server to save
   const draft = useRef<Map<string, { at: number; e: any }>>(null);
   if (!draft.current) {
     let saved: any[] = [];
     try { saved = JSON.parse(localStorage[draftKey] ?? "[]"); } catch { /* unreadable: start clean */ }
     draft.current = new Map(view ? [] : saved.map((e) => [e.id, { at: 0, e }]));
   }
-  const writeDraft = () => {
+  const writeDraft = () => { // false: storage is full or blocked
     try {
       if (draft.current!.size) localStorage[draftKey] = JSON.stringify([...draft.current!.values()].map((d) => d.e));
       else localStorage.removeItem(draftKey);
-    } catch { /* storage full: the server still gets the edits */ }
+      return true;
+    } catch { return false; }
   };
+  const held = useRef(new Set<string>()); // image ids stored in this browser until they are sent
   const uploading = useRef(new Set<string>()); // image ids not on the server yet, including failed uploads
   const requested = useRef(new Set<string>()); // image ids asked for recently
 
@@ -104,16 +111,25 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   });
   useEffect(() => { if (!view) localStorage.lastBoard = boardId ? `board=${boardId}` : `share=${shareToken}`; }, []); // where library installs return to
 
+  useEffect(() => { // tells sendDrafts() that this board is open and sends its own edits
+    let release = () => {};
+    navigator.locks?.request(draftKey, { mode: "shared" }, () => new Promise<void>((r) => { release = r; }));
+    return () => release();
+  }, []);
+
   useWheelZoom(xapi, wrapper);
+  useShapeMenu(xapi, wrapper);
   const [present, presentation] = usePresent(xapi);
 
-  const infoUrl = shareToken ? `/api/share/${shareToken}` : `/api/boards/${boardId}`;
+  const infoUrl = boardPath(boardId ?? shareToken!);
   useEffect(() => {
-    api(infoUrl).then(setInfo, (e) => setEnded(e.message));
+    api(infoUrl).then((i) => (i.expires < Date.now() ? setEnded("This link has expired.") : setInfo(i)), (e) => setEnded(e.message));
   }, [boardId, shareToken]);
 
-  const sync = () => {
-    if (view || !xapi) return;
+  // Edits always go to this browser first. They are sent as they happen while others are on the board; alone, only when
+  // forced: on Save, on leaving and on reconnecting. Returns whether anything was sent.
+  const sync = (force = false) => {
+    if (view || !xapi) return false;
     const scene = xapi.getSceneElementsIncludingDeleted();
     const inScene = new Set(scene.map((e) => e.id));
     const changed: any[] = scene.filter((e) => known.current.get(e.id)?.version !== e.version);
@@ -121,26 +137,31 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
     for (const [id, e] of known.current)
       if (!inScene.has(id) && !e.isDeleted)
         changed.push({ ...e, isDeleted: true, version: e.version + 1, versionNonce: (Math.random() * 2 ** 31) | 0, updated: Date.now() });
-    if (!changed.length) return;
-    for (const e of changed) draft.current!.set(e.id, { at: Date.now(), e: { ...e } });
-    writeDraft();
-    if (ws.current?.readyState !== WebSocket.OPEN) return;
+    if (!changed.length) return false;
+    const edited = changed.filter((e) => draft.current!.get(e.id)?.e.version !== e.version);
+    for (const e of edited) draft.current!.set(e.id, { at: Date.now(), e: { ...e } });
+    const kept = !edited.length || writeDraft();
+    if (ws.current?.readyState !== WebSocket.OPEN) {
+      if (!kept) xapi.setToast({ message: "This browser's storage is full, so your latest changes are only on this page. Save to a file or reconnect before closing it.", duration: 10_000 });
+      return false;
+    }
+    setSaveState("unsaved");
+    if (!live.current && !force && kept) return false;
     for (const e of changed) known.current.set(e.id, { ...e }); // copy: Excalidraw mutates elements in place
     ws.current.send(JSON.stringify({ type: "elements", elements: changed }));
-    setSaveState("unsaved");
+    return true;
   };
 
   // Dragging fires a change per mouse movement; sending ten a second looks the same and costs far fewer requests
   const queueSync = () => {
-    syncTimer.current ??= setTimeout(() => { syncTimer.current = undefined; sync(); syncFiles(); }, 100);
+    syncTimer.current ??= setTimeout(() => { syncTimer.current = undefined; sync(); syncFiles(); }, live.current ? 100 : 500);
   };
-  // Leaving: send what is still waiting. The server saves once we disconnect, so only warn when it can't have everything.
+  // Leaving, or the tab going to the background: send and save what is still waiting. Only warn when the server can't have it.
   const flush = () => {
-    if (syncTimer.current === undefined) return;
     clearTimeout(syncTimer.current);
     syncTimer.current = undefined;
-    sync();
-    syncFiles();
+    if (sync(true)) save();
+    else syncFiles(true);
   };
   const atRisk = () => {
     flush();
@@ -154,17 +175,19 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
     const onUnload = (e: BeforeUnloadEvent) => { if (leaving.current.atRisk()) e.preventDefault(); };
     addEventListener("beforeunload", onUnload);
     addEventListener("pagehide", onHide);
-    document.addEventListener("visibilitychange", onHide);
+    const onSwitch = () => { if (document.visibilityState === "hidden") onHide(); };
+    document.addEventListener("visibilitychange", onSwitch);
     addEventListener("leaving", onHide); // from main.tsx, before the page changes
     return () => {
       removeEventListener("beforeunload", onUnload);
       removeEventListener("pagehide", onHide);
-      document.removeEventListener("visibilitychange", onHide);
+      document.removeEventListener("visibilitychange", onSwitch);
       removeEventListener("leaving", onHide);
     };
   }, []);
   const sendPointer = (msg: object) => {
     pointerMsg.current = { type: "pointer", username, ...msg };
+    if (!live.current) return; // nobody to show it to
     pointerTimer.current ??= setTimeout(() => {
       pointerTimer.current = undefined;
       if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(pointerMsg.current));
@@ -172,18 +195,20 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   };
   const save = () => {
     if (view || ws.current?.readyState !== WebSocket.OPEN) return;
-    sync();
+    sync(true);
+    syncFiles(true);
+    lastSave.current = Date.now();
     setSaveState("saving");
     ws.current.send(JSON.stringify({ type: "save" }));
   };
   const saveRef = useRef(save);
   saveRef.current = save;
-  // The server saves every 30 seconds. If we haven't heard so by now, ask, which also reveals a restarted room.
+  // With others here the server saves every 30 seconds. If we haven't heard so by now, ask, which also reveals a restarted room.
   useEffect(() => {
-    if (saveState !== "unsaved") return;
+    if (saveState !== "unsaved" || !others) return;
     const t = setTimeout(() => saveRef.current(), 40_000);
     return () => clearTimeout(t);
-  }, [saveState]);
+  }, [saveState, others]);
   useEffect(() => {
     if (view) return;
     // Ctrl/Cmd+S saves the board; saving to a file stays in the menu
@@ -198,10 +223,11 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   }, []);
 
   // Upload images only we have, download ones we're missing. Failures are retried on a later change.
-  const syncFiles = () => {
+  const syncFiles = (force = false) => {
     if (!xapi) return;
+    const send = ws.current?.readyState === WebSocket.OPEN && (live.current || force); // like the edits, else kept here
     const have = xapi.getFiles();
-    const base = shareToken ? `/api/share/${shareToken}/files/` : `/api/boards/${boardId}/files/`;
+    const base = infoUrl + "/files/";
     // The server deletes images some time after they leave the drawing, so one that comes back by undo is sent again
     const used = new Set<string>(xapi.getSceneElements().map((e: any) => e.fileId));
     for (const ids of [uploaded.current, uploading.current]) for (const id of ids) if (!used.has(id)) ids.delete(id);
@@ -211,10 +237,13 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
       const file = have[id];
       if (file) {
         if (view || uploaded.current.has(id)) continue;
+        if (!send && held.current.has(id)) continue;
+        held.current.add(id);
+        const kept = putImage("draft:" + id, file).catch(() => {}); // until the server has it
+        if (!send) continue;
         uploaded.current.add(id);
         uploading.current.add(id);
-        const kept = putImage("draft:" + id, file).catch(() => {}); // until the server has it
-        api(base + id, { dataURL: file.dataURL }, "PUT").then(() => { uploading.current.delete(id); return kept.then(() => dropImage("draft:" + id)).catch(() => {}); }, (x) => {
+        api(base + id, { dataURL: file.dataURL }, "PUT").then(() => { uploading.current.delete(id); remember(base + id, { dataURL: file.dataURL }); return kept.then(() => dropImage("draft:" + id)).catch(() => {}); }, (x) => {
           xapi.setToast({ message: `Image not saved: ${x.message}` });
           setTimeout(() => uploaded.current.delete(id), 10_000);
         });
@@ -223,7 +252,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
         (view ? Promise.resolve(undefined) : getImage("draft:" + id).catch(() => undefined)).then(async (kept) => {
           if (kept) { // never reached the server: show it, then upload it
             xapi.addFiles([kept]);
-            return syncFiles();
+            return syncFiles(true);
           }
           const { dataURL } = await api(base + id);
           uploaded.current.add(id);
@@ -238,6 +267,20 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
     const collaborators = new Map<any, any>();
     let stopped = false;
     let first = true;
+    let shown = false; // the copy kept in this browser is on screen
+    const showKept = async () => {
+      shown = true;
+      const kept: any[] | undefined = await recall(infoUrl + "/scene");
+      if (!first || stopped) return; // connected after all
+      const merged = new Map((kept ?? []).map((e) => [e.id, e]));
+      for (const e of merged.values()) known.current.set(e.id, { ...e });
+      for (const [id, { e }] of draft.current!) if (!(merged.get(id)?.version > e.version)) merged.set(id, e);
+      if (!kept && !merged.size) xapi.setToast({ message: "This board hasn't been opened on this device before, so what's on it will show once you're online.", duration: 10_000 });
+      xapi.updateScene({ elements: [...merged.values()], captureUpdate: CaptureUpdateAction.NEVER });
+      xapi.scrollToContent(undefined, { fitToContent: true });
+      syncFiles();
+    };
+    const keepScene = () => remember(infoUrl + "/scene", xapi.getSceneElements());
     // Offline or server restarting: keep trying. Told no (link cancelled, signed out...): stop and say so.
     const retry = () => {
       if (stopped) return;
@@ -254,10 +297,14 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
       let recovering = false;
       sock.onclose = (e) => {
         setSaveState("offline");
+        live.current = false;
+        setOthers(false);
+        if (first && !shown && !stopped && e.code < 4000) showKept();
         if (e.code >= 4000) setEnded(e.reason);
         else if (!stopped) setTimeout(retry, 2000);
       };
       sock.onmessage = async ({ data }) => {
+        if (stopped) return; // the drawing is gone from this page
         const msg = JSON.parse(data);
         if (msg.type === "elements") {
           // The whole scene: forget what we thought the server had, so anything it lost is sent again by sync() below
@@ -275,19 +322,29 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
           xapi.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
           if (first) {
             first = false;
-            xapi.scrollToContent(undefined, { fitToContent: true });
+            if (!shown) xapi.scrollToContent(undefined, { fitToContent: true });
             const file = boardId && takePendingFile();
             if (file) await openFile(file);
           }
-          sync(); // push back local edits that won the merge
-          syncFiles();
-          if (msg.full && recovering) { recovering = false; saveRef.current(); }
+          const sent = sync(msg.full); // push back local edits that won the merge
+          syncFiles(msg.full);
+          if (msg.full) keepScene();
+          if (msg.full && (sent || recovering)) { recovering = false; saveRef.current(); }
+        } else if (msg.type === "people") {
+          live.current = msg.n > 1;
+          setOthers(live.current);
+          if (live.current) { sync(); syncFiles(); }
         } else if (msg.type === "saved") {
           if (msg.boot === boot) {
-            setSaveState("saved");
             // Edits from the last few seconds may have been sent after this save, so they stay until the next one
-            for (const [id, d] of draft.current!) if (d.at < Date.now() - 5000) draft.current!.delete(id);
+            const sentAll = [...draft.current!].map(([id, d]) => {
+              const sent = known.current.get(id)?.version >= d.e.version;
+              if (sent && (d.at <= lastSave.current || d.at < Date.now() - 5000)) draft.current!.delete(id);
+              return sent;
+            }).every(Boolean);
+            setSaveState(sentAll ? "saved" : "unsaved");
             writeDraft();
+            keepScene();
           }
           else if (!view) { // the room restarted and may have lost unsaved edits
             recovering = true;
@@ -355,17 +412,15 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
         renderTopRightUI={() => (
           <div className="board-bar">
             {!view && <button className={"save " + saveState} onClick={save} disabled={saveState !== "unsaved" && saveState !== "failed"}
-              title={`${SAVE_LABEL[saveState]}. Saves by itself every 30 seconds and when you leave.`} aria-live="polite"><Icon name={saveState} /><span className="sr-only">{SAVE_LABEL[saveState]}</span></button>}
+              title={SAVE_LABEL[saveState] + (saveState === "offline" ? "" : others ? ". Saves by itself every 30 seconds and when you leave." : ". Changes are kept in this browser until you save or leave.")} aria-live="polite"><Icon name={saveState} /><span className="sr-only">{SAVE_LABEL[saveState]}</span></button>}
             <button title="Comments" aria-label="Comments" aria-expanded={commentsOpen} onClick={() => setCommentsOpen(!commentsOpen)}><Icon name="comment" /></button>
-            {boardId && <button className="primary" title="Share" aria-label="Share" onClick={() => setSharing(true)}><Icon name="share" /></button>}
+            {boardId && <button className="primary" title="Share" aria-label="Share" onClick={() => { save(); setSharing(true); }}><Icon name="share" /></button>}
           </div>
         )}
       >
         <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={boardId ? () => setBrowsing(true) : undefined} />
       </Excalidraw>
-      <HomeLink href="#" label="Home" onClick={(e) => {
-        if (atRisk() && !confirm("Your latest changes aren't saved to your account yet. They're kept in this browser and will be sent the next time you open this board here.\n\nLeave anyway?")) e.preventDefault();
-      }} />
+      <HomeLink href="#" label="Home" />
       {presentation}
       {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={!view} panel={commentsOpen} onPanel={setCommentsOpen} />}
       {browsing && <BoardsDrawer current={boardId} onClose={() => setBrowsing(false)} />}
