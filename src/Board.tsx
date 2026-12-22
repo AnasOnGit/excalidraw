@@ -273,7 +273,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
         if (!send) continue;
         uploaded.current.add(id);
         uploading.current.add(id);
-        api(base + id, { dataURL: file.dataURL }, "PUT").then(() => { uploading.current.delete(id); remember(base + id, { dataURL: file.dataURL }); return kept.then(() => dropImage("draft:" + id)).catch(() => {}); }, (x) => {
+        api(base + encodeURIComponent(id), { dataURL: file.dataURL }, "PUT").then(() => { uploading.current.delete(id); remember(base + encodeURIComponent(id), { dataURL: file.dataURL }); return kept.then(() => dropImage("draft:" + id)).catch(() => {}); }, (x) => {
           xapi.setToast({ message: `Image not saved: ${x.message}` });
           setTimeout(() => uploaded.current.delete(id), 10_000);
         });
@@ -284,7 +284,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
             xapi.addFiles([kept]);
             return syncFiles(true);
           }
-          const { dataURL } = await api(base + id);
+          const { dataURL } = await api(base + encodeURIComponent(id));
           uploaded.current.add(id);
           xapi.addFiles([{ id, dataURL, mimeType: dataURL.slice(5, dataURL.indexOf(";")), created: Date.now() }]);
         }).catch(() => setTimeout(() => requested.current.delete(id), 10_000)); // usually: still being uploaded
