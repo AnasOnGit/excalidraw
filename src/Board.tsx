@@ -7,6 +7,7 @@ import { Comments } from "./Comments";
 import { Icon } from "./Icon";
 import { Layers } from "./Layers";
 import { CursorDialog, OtherCursors, idForHue, useHue } from "./cursor";
+import { FontDialog } from "./font";
 import { useShapeMenu } from "./contextMenu";
 import { Inside, useLevels } from "./levels";
 import { boardPath, draftName, recall, remember } from "./offline";
@@ -84,7 +85,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
   const pointerMsg = useRef<object>({});
   const wrapper = useRef<HTMLDivElement>(null);
   const hue = useHue();
-  const [styling, setStyling] = useState(false); // choosing a cursor
+  const [styling, setStyling] = useState<"" | "cursor" | "font">("");
   const ws = useRef<WebSocket | null>(null);
   const known = useRef(new Map<string, any>()); // element id -> last version the server has
   const uploaded = useRef(new Set<string>()); // image ids the server has (or is being sent)
@@ -466,12 +467,13 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
         onPointerUpdate={({ pointer, button }) => { if (!view) sendPointer({ pointer: { ...pointer, level: levels.level }, button }); }}
         renderTopRightUI={() => bar}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save(info?.name)} onPicture={() => levels.picture(info?.name)} onBoards={boardId ? toggleBoards : undefined} onCursor={() => setStyling(true)} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save(info?.name)} onPicture={() => levels.picture(info?.name)} onBoards={boardId ? toggleBoards : undefined} onCursor={() => setStyling("cursor")} onFont={() => setStyling("font")} />
         {view && <PhoneOnly>{bar}</PhoneOnly>}
       </Excalidraw>
       {!boardId && <HomeLink href="#" label="Home" />}
       {presentation}
-      {styling && <CursorDialog name={username} onName={username ? onName : undefined} onClose={() => setStyling(false)} />}
+      {styling === "font" && <FontDialog onClose={() => setStyling("")} />}
+      {styling === "cursor" && <CursorDialog name={username} onName={username ? onName : undefined} onClose={() => setStyling("")} />}
       {xapi && <OtherCursors xapi={xapi} level={levels.level} />}
       {xapi && <Inside levels={levels} xapi={xapi} view={view} name={info?.name ?? "Board"} />}
       {xapi && layersOpen && <Layers levels={levels} xapi={xapi} name={info?.name ?? "Board"} onClose={() => setLayersOpen(false)} />}

@@ -9,6 +9,7 @@ import { api, type Me } from "./api";
 import { setWorkspace, type Team } from "./workspaces";
 import { sendDrafts, startOffline } from "./offline";
 import "./cursor";
+import "./font";
 import "./app.css";
 
 const route = (): Record<string, string> => {

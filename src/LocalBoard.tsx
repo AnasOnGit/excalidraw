@@ -4,6 +4,7 @@ import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw
 import "@excalidraw/excalidraw/index.css";
 import { guestLibrary, useWheelZoom } from "./Board";
 import { CursorDialog } from "./cursor";
+import { FontDialog } from "./font";
 import { useShapeMenu } from "./contextMenu";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { Icon } from "./Icon";
@@ -40,7 +41,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
   useShapeMenu(xapi, wrapper, levels, true);
   const [present, presentation] = usePresent(xapi);
   const [layersOpen, setLayersOpen] = useState(false);
-  const [styling, setStyling] = useState(false); // choosing a cursor
+  const [styling, setStyling] = useState<"" | "cursor" | "font">("");
   useHandleLibrary({ excalidrawAPI: xapi, adapter: guestLibrary });
 
   const write = () => {
@@ -125,13 +126,14 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
         }}
         renderTopRightUI={() => <div className="board-bar"><button title="Layers" aria-label="Layers" aria-expanded={layersOpen} onClick={() => setLayersOpen(!layersOpen)}><Icon name="layers" /></button>{!signedIn && <a className="button" href="#login">Sign in to share</a>}</div>}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save()} onPicture={() => levels.picture("drawing")} onBoards={signedIn ? toggleBoards : undefined} onCursor={() => setStyling(true)} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save()} onPicture={() => levels.picture("drawing")} onBoards={signedIn ? toggleBoards : undefined} onCursor={() => setStyling("cursor")} onFont={() => setStyling("font")} />
       </Excalidraw>
       {!signedIn && <HomeLink href="#login" label="Sign in to your boards" />}
       {xapi && <Inside levels={levels} xapi={xapi} view={false} name="My drawing" />}
       {xapi && layersOpen && <Layers levels={levels} xapi={xapi} name="My drawing" onClose={() => setLayersOpen(false)} />}
       {presentation}
-      {styling && <CursorDialog onClose={() => setStyling(false)} />}
+      {styling === "font" && <FontDialog onClose={() => setStyling("")} />}
+      {styling === "cursor" && <CursorDialog onClose={() => setStyling("")} />}
     </div>
   );
 }

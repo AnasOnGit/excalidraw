@@ -1,4 +1,5 @@
 import { CursorDialog } from "./cursor";
+import { FontDialog } from "./font";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, type Me } from "./api";
 import { Dialog } from "./Dialog";
@@ -10,7 +11,7 @@ import { useTheme } from "./theme";
 import { localAsFile, readLocal, removeLocal } from "./local";
 
 const LOCAL_NAME = "My drawing"; // the one made without an account
-type Open = "account" | "removeLocal" | "";
+type Open = "account" | "font" | "removeLocal" | "";
 
 const folderHref = (name: string) => (name ? "#folder=" + encodeURIComponent(name) : "#");
 
@@ -57,6 +58,7 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
           <button onClick={() => setOpen("account")}><Icon name="cursor" />Your name and cursor</button>
           <button onClick={() => { location.hash = "trash"; }}><Icon name="trash" />Trash</button>
           {canAdd && <button onClick={() => fileInput.current!.click()}><Icon name="folder" />Open file</button>}
+          <button onClick={() => setOpen("font")}><Icon name="text" />Font</button>
           <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}><Icon name={theme === "dark" ? "sun" : "moon"} />{theme === "dark" ? "Light mode" : "Dark mode"}</button>
           <button onClick={() => api("/api/logout", {}).then(() => location.reload(), (e) => setError(e.message))}><Icon name="signOut" />Sign out</button>
         </Menu>
@@ -146,6 +148,7 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
           </footer>
         </Dialog>
       )}
+      {open === "font" && <FontDialog onClose={() => setOpen("")} />}
       {open === "account" && (
         <CursorDialog name={me.name} onClose={() => setOpen("")} onName={async (name) => {
           const saved: Me = await api("/api/me", { name }, "PATCH");
