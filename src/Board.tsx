@@ -4,6 +4,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { api, takePendingFile } from "./api";
 import { Comments } from "./Comments";
+import { BoardsDrawer } from "./Drawer";
 import { Icon } from "./Icon";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
@@ -64,6 +65,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentsRevision, setCommentsRevision] = useState(0);
   const [sharing, setSharing] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("offline");
   const syncTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pointerTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -328,11 +330,12 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
           </div>
         )}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={boardId ? () => setBrowsing(true) : undefined} />
       </Excalidraw>
       <HomeLink href="#" label="Home" />
       {presentation}
       {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={!view} panel={commentsOpen} onPanel={setCommentsOpen} />}
+      {browsing && <BoardsDrawer current={boardId} onClose={() => setBrowsing(false)} />}
       {sharing && boardId && <ShareDialog boardId={boardId} name={info?.name ?? "board"} owner={!!info?.owner} onClose={() => setSharing(false)} />}
     </div>
   );

@@ -1,14 +1,14 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
 // Native modal: the browser handles focus, Escape and the backdrop
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, className, onClose, children }: { title: string; className?: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
     ref.current?.querySelector<HTMLInputElement>("form input")?.focus(); // otherwise the close button gets it
   }, []);
   return (
-    <dialog ref={ref} dir="ltr" aria-label={title} onClose={onClose} onKeyDown={(e) => e.stopPropagation()}
+    <dialog ref={ref} className={className} dir="ltr" aria-label={title} onClose={onClose} onKeyDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => { if (e.target === ref.current) ref.current.close(); }}>
       <div className="dialog-body">
         <header>

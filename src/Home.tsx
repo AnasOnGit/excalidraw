@@ -9,10 +9,11 @@ import { useTheme } from "./theme";
 import { localAsFile, readLocal, removeLocal } from "./local";
 
 const LOCAL_NAME = "My drawing"; // the one made without an account
-type BoardItem = { id: string; name: string; created: number; folder: string };
+export type BoardItem = { id: string; name: string; created: number; folder: string };
 type Open = { kind: "new" } | { kind: "account" } | { kind: "removeLocal" } | { kind: "delete" | "move" | "share"; board: BoardItem } | { kind: "newFolder" } | { kind: "renameFolder"; folder: string } | null;
 
 const BOARD_DRAG = "application/x-board"; // a board card being dragged
+export const countBoards = (n: number) => (n === 1 ? "1 board" : `${n} boards`);
 const folderHref = (name: string) => (name ? "#folder=" + encodeURIComponent(name) : "#");
 
 export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => void; folder: string }) {
@@ -90,6 +91,7 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
 
   const matches = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase());
   const searching = !!query.trim(); // searches every folder
+  const shownFolders = folders.filter((f) => (searching ? matches(f) : !folder));
   const showLocal = hasLocal && matches(LOCAL_NAME) && (searching || !folder);
   const shown = boards?.filter((b) => matches(b.name) && (searching || b.folder === folder));
 
@@ -125,21 +127,7 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
             {folderMenu(folder)}
           </nav>
         )}
-        {!folder && !searching && (folders.length > 0 || !!boards?.length) && (
-          <ul className="folders" aria-label="Folders">
-            {folders.map((f) => {
-              const count = boards?.filter((b) => b.folder === f).length ?? 0;
-              return (
-                <li key={f} {...dropTarget(f)}>
-                  <a href={folderHref(f)} draggable={false}><Icon name="folder" /><span><b title={f}>{f}</b><small className="hint">{count === 1 ? "1 board" : `${count} boards`}</small></span></a>
-                  {folderMenu(f)}
-                </li>
-              );
-            })}
-            <li className="add"><button onClick={() => setOpen({ kind: "newFolder" })}><Icon name="addFolder" />New folder</button></li>
-          </ul>
-        )}
-        {searching && !shown?.length && !showLocal && <p className="hint">No boards match “{query}”.</p>}
+        {searching && !shown?.length && !shownFolders.length && !showLocal && <p className="hint">No boards or folders match “{query}”.</p>}
 
         <ul className="sheets">
           {!searching && (
@@ -148,8 +136,22 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
                 <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 9c.6 10 .3 20-.2 30M9 24.4c10-.9 20-.8 30-.2" /></svg>
                 New board
               </button>
+              {!folder && <button className="new-folder" onClick={() => setOpen({ kind: "newFolder" })}><Icon name="addFolder" />New folder</button>}
             </li>
           )}
+          {shownFolders.map((f) => {
+            const inside = boards?.filter((b) => b.folder === f) ?? [];
+            const count = inside.length ? countBoards(inside.length) + " inside" : "Empty folder";
+            return (
+              <li key={"folder:" + f} className="folder" {...dropTarget(f)}>
+                <a href={folderHref(f)} draggable={false} aria-label={`Open folder ${f}, ${count}`} onClick={() => setQuery("")}>
+                  <span className="peek">{inside.slice(0, 3).map((b) => <Preview key={b.id} load={() => api(`/api/boards/${b.id}/scene`)} />)}</span>
+                  <span className="pocket"><b title={f}>{f}</b><small>{count}</small></span>
+                </a>
+                {folderMenu(f)}
+              </li>
+            );
+          })}
           {boards && !boards.length && !hasLocal && (
             <li className="empty">
               <Scribble />
@@ -318,7 +320,7 @@ function BoardName({ name, editing, onEdit, onDone }: { name: string; editing: b
 }
 
 // Draws the board's actual contents, once it scrolls into view. Shown as an <img> so nothing inside it can run or be clicked.
-function Preview({ load }: { load: () => Promise<any[]> }) {
+export function Preview({ load }: { load: () => Promise<any[]> }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [src, setSrc] = useState("");
   useEffect(() => {

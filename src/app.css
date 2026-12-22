@@ -7,7 +7,7 @@
 :root {
   --font: "Board Hand", Assistant, system-ui, sans-serif;
   --wall: #0f1a24; --sheet: #1a2733; --ink: #e6eef4; --ink-soft: #a3b5c3; --line: #3d5163;
-  --highlight: #ffe04a; --on-highlight: #17324d; --folder: var(--highlight); --mark: #7a6500; --stop: #ff9d93; --primary-hover: #fff;
+  --highlight: #ffe04a; --on-highlight: #17324d; --folder: var(--highlight); --folder-back: #a88d2c; --folder-front: #544c2e; --mark: #7a6500; --stop: #ff9d93; --primary-hover: #fff;
   --paper: #121212; --edge: #2c3d4c; --shadow: #000a; --field: var(--wall); --field-line: #5f7588;
   color-scheme: dark; background: var(--sheet); color: var(--ink);
   font: 400 16px/1.5 var(--font); font-synthesis: style;
@@ -15,7 +15,7 @@
 
 [data-theme="light"] {
   --wall: #e3eaed; --sheet: #fff; --ink: #17324d; --ink-soft: #526a7d; --line: #b9c8d0;
-  --folder: #8a6d00; --mark: var(--highlight); --stop: #b3261e; --primary-hover: #0d2236;
+  --folder: #8a6d00; --folder-back: #e3c13a; --folder-front: #ffefa3; --mark: var(--highlight); --stop: #b3261e; --primary-hover: #0d2236;
   --paper: #fff; --edge: #a9bac4; --shadow: #17324d59; --field: #fff; --field-line: #7f95a3;
   color-scheme: light;
 }
@@ -66,19 +66,7 @@ html:has(.wall) { scrollbar-gutter: stable; } /* cards keep their width when a s
 .menu button { display: flex; justify-content: flex-start; gap: 12px; width: 100%; padding: 0 12px; border: 0; background: none; }
 .menu button:hover, .menu button:focus-visible { background: var(--wall); }
 .menu-who { display: grid; max-width: 260px; padding: 8px 12px 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-/* Folders: a row of small tiles above the boards, which boards can be dragged onto */
-.folders { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px 24px; }
-.wall .folders { margin-bottom: 28px; }
-.folders li { display: flex; align-items: center; height: 64px; padding-right: 6px; box-sizing: border-box; min-width: 0; background: var(--sheet); border: 1px solid var(--edge); border-radius: 10px; }
-.folders li:hover { border-color: var(--field-line); }
-.folders a { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px; padding-left: 14px; color: inherit; text-decoration: none; border-radius: 9px; }
-.folders a > span { min-width: 0; display: grid; line-height: 1.35; }
-.folders b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
-.folders small { font-size: 14px; }
-.wall :is(.folders a, .crumbs) > .glyph { color: var(--folder); }
-.folders .add { padding: 0; border: 0; background: none; }
-.folders .add button { flex: 1; height: 100%; gap: 10px; justify-content: flex-start; padding: 0 14px; color: var(--ink-soft); background: none; border: 2px dashed var(--line); border-radius: 10px; }
-.folders .add button:hover { color: var(--ink); border-color: var(--field-line); }
+.crumbs > .glyph { color: var(--folder); }
 .wall [data-over] { border-color: var(--highlight); outline: 3px solid var(--highlight); }
 .crumbs { display: flex; align-items: center; gap: 8px; min-height: 42px; margin-bottom: 20px; }
 .crumbs a { padding: 4px 10px; margin-left: -10px; color: var(--ink-soft); text-underline-offset: 3px; border-radius: 6px; }
@@ -105,9 +93,29 @@ html:has(.wall) { scrollbar-gutter: stable; } /* cards keep their width when a s
 .sheets a:is(:hover, :focus-visible) + .sheet-row .sheet-name span, button.sheet-name:is(:hover, :focus-visible) span { background-size: 100% 45%; }
 .sheets input.sheet-name { flex: 1; background: var(--field); border-color: var(--ink); outline: 3px solid var(--highlight); outline-offset: 0; }
 .sheets .new { display: flex; border: 0; background: none; }
-.new button { flex: 1; flex-direction: column; gap: 14px; min-height: 260px; font-size: 21px; background: none; border: 2px dashed var(--field-line); border-radius: 12px; }
+.new button { flex: 1; flex-direction: column; gap: 14px; min-height: 190px; font-size: 21px; background: none; border: 2px dashed var(--field-line); border-radius: 12px; }
 .new button:hover, .new button:focus-visible { background: var(--sheet); border-color: var(--highlight); }
 .new svg { box-sizing: border-box; width: 64px; padding: 12px; border-radius: 50%; background: var(--highlight); fill: none; stroke: var(--on-highlight); stroke-width: 4; stroke-linecap: round; }
+.sheets .new { gap: 12px; }
+.new .new-folder { flex: none; flex-direction: row; min-height: 56px; gap: 10px; font-size: 16px; color: var(--ink-soft); }
+.new .new-folder:is(:hover, :focus-visible) { color: var(--ink); }
+.new .new-folder .glyph { width: 20px; padding: 0; background: none; stroke: currentColor; stroke-width: 1.25; border-radius: 0; }
+/* A folder with its boards sticking out. Same size as a board card, and boards can be dragged onto it */
+.sheets li.folder { position: relative; background: none; border: 0; }
+.sheets .folder a { flex: 1; display: flex; flex-direction: column; border-radius: 12px; }
+.peek { position: relative; display: block; aspect-ratio: 3 / 2; }
+.peek::before, .peek::after { content: ""; position: absolute; background: var(--folder-back); }
+.peek::before { top: 0; left: 0; width: 42%; height: 40px; border-radius: 12px 12px 0 0; }
+.peek::after { inset: 18px 0 20px; border-radius: 0 12px 0 0; }
+.peek .sheet { position: absolute; z-index: 1; top: 30px; left: 15%; width: 70%; border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 2px 8px -2px var(--shadow); transition: translate .18s ease-out; }
+.peek .sheet:nth-child(2) { left: 4%; top: 38px; rotate: -5deg; }
+.peek .sheet:nth-child(3) { left: 27%; top: 40px; rotate: 5deg; }
+.folder a:is(:hover, :focus-visible) .peek .sheet { translate: 0 -8px; }
+.pocket { position: relative; z-index: 2; flex: 1; display: grid; align-content: end; min-height: 141px; margin-top: -52px; padding: 12px 52px 14px 16px; box-sizing: border-box; background: var(--folder-front); border-radius: 12px; box-shadow: 0 -4px 10px -6px var(--shadow); }
+.pocket b { font: 400 21px/1.5 var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pocket small { font-size: 15px; }
+.folder > .menu-button { position: absolute; z-index: 2; right: 6px; bottom: 32px; }
+.wall .folder[data-over] { border-radius: 12px; }
 .sheets .empty { padding: 20px; display: grid; gap: 12px; align-content: center; }
 
 /* Sign in, join a board */
@@ -185,6 +193,28 @@ dialog .icon.remove:hover { color: var(--stop); }
 .choices button span { overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
 .choices button .glyph:last-child { margin-left: auto; }
 .choices button:is(:hover, [aria-current]) { background: var(--wall); border-color: transparent; }
+
+/* Your boards, beside the drawing */
+.drawer { width: min(440px, calc(100vw - 40px)); height: 100dvh; max-height: none; margin: 0; border-radius: 0 12px 12px 0; animation: slide-in .18s ease-out; }
+@keyframes slide-in { from { translate: -40px; opacity: 0; } }
+.drawer .dialog-body { gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.drawer .dialog-body > header { position: sticky; top: 0; z-index: 1; margin: -24px -24px 0; padding: 20px 24px 8px; background: var(--sheet); }
+.drawer b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.drawer small { font-size: 14px; }
+.drawer details { background: var(--wall); border-radius: 10px; }
+.drawer summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 10px; cursor: pointer; }
+.drawer summary::-webkit-details-marker { display: none; }
+.drawer summary::after { content: ""; flex: none; width: 7px; height: 7px; margin-inline: 4px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: -45deg; }
+.drawer [open] summary::after { rotate: 45deg; }
+.drawer summary .glyph { color: var(--folder); }
+.drawer summary small { flex: none; margin-left: auto; }
+.drawer details > :not(summary) { padding: 4px 14px 14px; }
+.thumbs { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.thumbs li > * { display: grid; line-height: 1.4; color: inherit; text-decoration: none; border-radius: 8px; }
+.thumbs .sheet { margin-bottom: 6px; border: 1px solid var(--edge); border-radius: 8px; }
+.thumbs a:hover .sheet { border-color: var(--field-line); }
+.thumbs a:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.thumbs [aria-current] .sheet { border-color: var(--highlight); box-shadow: 0 0 0 1px var(--highlight); }
 
 /* On the board */
 .editor { height: 100%; position: relative; }
@@ -281,5 +311,6 @@ dialog .icon.remove:hover { color: var(--stop); }
 }
 @media (prefers-reduced-motion: reduce) {
   .scribble .strokes path { animation: none; }
-  .sheet-name span { transition: none; }
+  .sheet-name span, .peek .sheet { transition: none; }
+  .drawer { animation: none; }
 }
