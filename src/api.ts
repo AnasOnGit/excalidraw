@@ -11,4 +11,7 @@ export let pendingFile: File | null = null;
 export const takePendingFile = () => { const f = pendingFile; pendingFile = null; return f; };
 export const setPendingFile = (f: File | null) => { pendingFile = f; };
 
+// The board on screen, for actions elsewhere that need its latest edits on the server first
+export const openBoard = { save: async () => {} };
+
 export type Me = { email: string; name: string };

@@ -2,14 +2,14 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { Excalidraw, reconcileElements, CaptureUpdateAction, loadFromBlob, useHandleLibrary } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
-import { api, takePendingFile } from "./api";
+import { api, openBoard, takePendingFile } from "./api";
 import { Comments } from "./Comments";
-import { BoardsDrawer, useBoardsDrawer } from "./Drawer";
 import { Icon } from "./Icon";
 import { useShapeMenu } from "./contextMenu";
 import { boardPath, draftName, recall, remember } from "./offline";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
+import { toggleBoards } from "./Sidebar";
 import { ShareDialog } from "./Share";
 import { useTheme } from "./theme";
 import { dropImage, getImage, putImage } from "./local";
@@ -67,7 +67,6 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentsRevision, setCommentsRevision] = useState(0);
   const [sharing, setSharing] = useState(false);
-  const [browsing, setBrowsing] = useBoardsDrawer(!!boardId);
   const [saveState, setSaveState] = useState<SaveState>("offline");
   const syncTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pointerTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -129,7 +128,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   // Edits always go to this browser first. They are sent as they happen while others are on the board; alone, only when
   // forced: on Save, on leaving and on reconnecting. Returns whether anything was sent.
   const sync = (force = false) => {
-    if (view || !xapi) return false;
+    if (view || !xapi || !wrapper.current) return false; // once the board has ended the editor is gone, and its empty scene would read as "all deleted"
     const scene = xapi.getSceneElementsIncludingDeleted();
     const inScene = new Set(scene.map((e) => e.id));
     const changed: any[] = scene.filter((e) => known.current.get(e.id)?.version !== e.version);
@@ -203,6 +202,19 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   };
   const saveRef = useRef(save);
   saveRef.current = save;
+  // Before the open board is duplicated, shared or deleted from the sidebar. Offline there is nothing to wait for.
+  const whenSaved = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (!boardId) return;
+    const mine = () => new Promise<void>((done) => {
+      if (ws.current?.readyState !== WebSocket.OPEN) return done();
+      whenSaved.current = done;
+      saveRef.current();
+      setTimeout(done, 5000);
+    });
+    openBoard.save = mine;
+    return () => { if (openBoard.save === mine) openBoard.save = async () => {}; };
+  }, []);
   // With others here the server saves every 30 seconds. If we haven't heard so by now, ask, which also reveals a restarted room.
   useEffect(() => {
     if (saveState !== "unsaved" || !others) return;
@@ -337,12 +349,15 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
         } else if (msg.type === "saved") {
           if (msg.boot === boot) {
             // Edits from the last few seconds may have been sent after this save, so they stay until the next one
+            const waiting = draft.current!.size;
             const sentAll = [...draft.current!].map(([id, d]) => {
               const sent = known.current.get(id)?.version >= d.e.version;
               if (sent && (d.at <= lastSave.current || d.at < Date.now() - 5000)) draft.current!.delete(id);
               return sent;
             }).every(Boolean);
             setSaveState(sentAll ? "saved" : "unsaved");
+            whenSaved.current?.();
+            if (draft.current!.size < waiting) dispatchEvent(new CustomEvent("boardsaved", { detail: boardId }));
             writeDraft();
             keepScene();
           }
@@ -357,6 +372,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
         } else if (msg.type === "expires") {
           setNewExpiry(msg.expires);
         } else if (msg.type === "ended") {
+          sync(); // keep the last edits in this browser while the drawing still exists
           setEnded(msg.reason);
         } else if (msg.type === "file") {
           requested.current.delete(msg.id);
@@ -391,7 +407,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
     }
   };
 
-  if (ended) return <main className="welcome"><section><h1>{ended}</h1>{boardId ? <a className="button" href="#">Go to your boards</a> : <p className="hint">Ask the person who sent it for a new link.</p>}</section></main>;
+  if (ended) return <main className="welcome"><section><h1>{ended}</h1>{boardId ? <a className="button" href={/Trash/.test(ended) ? "#trash" : "#"}>{/Trash/.test(ended) ? "Open Trash" : "Go to your boards"}</a> : <p className="hint">Ask the person who sent it for a new link.</p>}</section></main>;
 
   return (
     <div ref={wrapper} className="editor">
@@ -418,12 +434,11 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
           </div>
         )}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={boardId ? () => setBrowsing(true) : undefined} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={boardId ? toggleBoards : undefined} />
       </Excalidraw>
-      <HomeLink href="#" label="Home" />
+      {!boardId && <HomeLink href="#" label="Home" />}
       {presentation}
       {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={!view} panel={commentsOpen} onPanel={setCommentsOpen} />}
-      {browsing && <BoardsDrawer current={boardId} onClose={() => setBrowsing(false)} />}
       {sharing && boardId && <ShareDialog boardId={boardId} name={info?.name ?? "board"} owner={!!info?.owner} onClose={() => setSharing(false)} />}
     </div>
   );
