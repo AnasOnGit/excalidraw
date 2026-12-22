@@ -69,6 +69,8 @@ function toRoom(req: Request, boardId: string, mode: "edit" | "view", expires = 
   return rooms().getByName(boardId).fetch(new Request(req.url, { headers }));
 }
 
+const addFolder = (userId: string, name: string) => db().prepare("INSERT OR IGNORE INTO folders (owner_id, name) VALUES (?, ?)").bind(userId, name);
+
 const findShare = (token: string) =>
   db().prepare("SELECT board_id, expires, edit FROM shares WHERE token = ? AND expires > ?")
     .bind(token, now()).first<{ board_id: string; expires: number; edit: number }>();
@@ -253,12 +255,30 @@ async function route(req: Request): Promise<Response> {
     return comments(req, { boardId: m[1], edit: true, owner: board.owner_id === user.id }, user, m[2]);
   }
 
-  // A folder is a name its boards share, so it exists for as long as it has boards. Renaming to "" takes them all out.
+  if (path === "/api/folders" && method === "GET") {
+    const { results } = await db().prepare("SELECT name FROM folders WHERE owner_id = ?").bind(user.id).all<{ name: string }>();
+    return json(results.map((f) => f.name));
+  }
+
+  if (path === "/api/folders" && method === "POST") {
+    const name = cleanName(((await req.json().catch(() => ({}))) as any).name, 60);
+    if (!name) return err(400, "Enter a name");
+    await addFolder(user.id, name).run();
+    return json({ name });
+  }
+
+  // Renaming to a folder that exists merges the two. Renaming to "" removes the folder and keeps its boards.
   if (path === "/api/folders" && method === "PATCH") {
     const body = (await req.json().catch(() => ({}))) as any;
     const from = cleanName(body.from, 60);
     if (!from) return err(400, "Pick a folder");
-    await db().prepare("UPDATE boards SET folder = ? WHERE owner_id = ? AND folder = ?").bind(cleanName(body.to, 60), user.id, from).run();
+    const to = cleanName(body.to, 60);
+    if (to === from) return json({});
+    await db().batch([
+      ...(to ? [addFolder(user.id, to)] : []),
+      db().prepare("UPDATE boards SET folder = ? WHERE owner_id = ? AND folder = ?").bind(to, user.id, from),
+      db().prepare("DELETE FROM folders WHERE owner_id = ? AND name = ?").bind(user.id, from),
+    ]);
     return json({});
   }
 
@@ -271,7 +291,11 @@ async function route(req: Request): Promise<Response> {
     const body = (await req.json().catch(() => ({}))) as any;
     const name = cleanName(body.name, 100) || "Untitled";
     const id = crypto.randomUUID();
-    await db().prepare("INSERT INTO boards (id, owner_id, name, created, folder) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, name, now(), cleanName(body.folder, 60)).run();
+    const folder = cleanName(body.folder, 60);
+    await db().batch([
+      db().prepare("INSERT INTO boards (id, owner_id, name, created, folder) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, name, now(), folder),
+      ...(folder ? [addFolder(user.id, folder)] : []),
+    ]);
     return json({ id, name });
   }
 
@@ -285,7 +309,10 @@ async function route(req: Request): Promise<Response> {
       const name = body.name === undefined ? board.name : cleanName(body.name, 100);
       const folder = body.folder === undefined ? board.folder : cleanName(body.folder, 60);
       if (!name) return err(400, "Enter a name");
-      await db().prepare("UPDATE boards SET name = ?, folder = ? WHERE id = ?").bind(name, folder, board.id).run();
+      await db().batch([
+        db().prepare("UPDATE boards SET name = ?, folder = ? WHERE id = ?").bind(name, folder, board.id),
+        ...(folder && folder !== board.folder ? [addFolder(user.id, folder)] : []),
+      ]);
       return json({ id: board.id, name, folder });
     }
     if (method === "DELETE") {
@@ -317,7 +344,7 @@ async function route(req: Request): Promise<Response> {
     return new Response(await rooms().getByName(m[1]).scene(), { headers: { "Content-Type": "application/json" } });
   }
 
-  // Active share links: the owner can see and cancel them
+  // Active share links: the owner can see them, change when they end and cancel them
   if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/shares(?:\/([0-9a-f]{64}))?$/))) {
     const [, boardId, token] = m;
     if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ? AND owner_id = ?").bind(boardId, user.id).first()))
@@ -325,6 +352,15 @@ async function route(req: Request): Promise<Response> {
     if (method === "GET" && !token) {
       const { results } = await db().prepare("SELECT token, expires, edit FROM shares WHERE board_id = ? AND expires > ? ORDER BY expires").bind(boardId, now()).all();
       return json(results);
+    }
+    if (method === "PATCH" && token) {
+      const { expires } = (await req.json().catch(() => ({}))) as any;
+      if (!Number.isInteger(expires) || expires <= now()) return err(400, "Pick a time in the future");
+      if (expires > now() + 365 * DAY) return err(400, "Pick a time within one year");
+      const { meta } = await db().prepare("UPDATE shares SET expires = ? WHERE token = ? AND board_id = ? AND expires > ?").bind(expires, token, boardId, now()).run();
+      if (!meta.changes) return err(404, "That link has already ended. Create a new one.");
+      await rooms().getByName(boardId).setExpiry(token, expires);
+      return json({ expires });
     }
     if (method === "DELETE" && token) {
       await db().prepare("DELETE FROM shares WHERE token = ? AND board_id = ?").bind(token, boardId).run();
@@ -474,6 +510,16 @@ export class Room extends DurableObject {
 
   commentsChanged() {
     this.broadcast(null, { type: "comments" });
+  }
+
+  // People already connected through the link follow its new end
+  setExpiry(share: string, expires: number) {
+    for (const s of this.ctx.getWebSockets()) {
+      const c: Conn = s.deserializeAttachment();
+      if (c.share !== share || c.ended) continue;
+      s.serializeAttachment({ ...c, expires });
+      try { s.send(JSON.stringify({ type: "expires", expires })); } catch {}
+    }
   }
 
   // Called when a share link is cancelled

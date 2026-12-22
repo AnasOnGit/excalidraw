@@ -4,10 +4,10 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { api, takePendingFile } from "./api";
 import { Comments } from "./Comments";
-import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
+import { ShareDialog } from "./Share";
 import { useTheme } from "./theme";
 import { dropImage, getImage, putImage } from "./local";
 
@@ -59,6 +59,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   const [info, setInfo] = useState<{ name: string; expires?: number; owner?: boolean } | null>(null);
   const [theme, setTheme] = useTheme();
   const [lang, setLang] = useLanguage();
+  const [newExpiry, setNewExpiry] = useState(0); // the owner changed when this link ends
   const [ended, setEnded] = useState("");
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentsRevision, setCommentsRevision] = useState(0);
@@ -263,6 +264,8 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
           setSaveState("failed");
         } else if (msg.type === "comments") {
           setCommentsRevision((n) => n + 1);
+        } else if (msg.type === "expires") {
+          setNewExpiry(msg.expires);
         } else if (msg.type === "ended") {
           setEnded(msg.reason);
         } else if (msg.type === "file") {
@@ -303,7 +306,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   return (
     <div ref={wrapper} className="editor">
       {info?.expires && (
-        <div className="banner" dir="ltr">{view ? "View only" : `Editing as ${username}`} on “{info.name}”, link expires {new Date(info.expires).toLocaleString()}</div>
+        <div className="banner" dir="ltr">{view ? "View only" : `Editing as ${username}`} on “{info.name}”, link expires {new Date(newExpiry || info.expires).toLocaleString()}</div>
       )}
       <Excalidraw
         excalidrawAPI={setXapi}
@@ -321,7 +324,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
             {!view && <button className={"save " + saveState} onClick={save} disabled={saveState !== "unsaved" && saveState !== "failed"}
               title={`${SAVE_LABEL[saveState]}. Saves by itself every 30 seconds and when you leave.`} aria-live="polite"><Icon name={saveState} /><span className="sr-only">{SAVE_LABEL[saveState]}</span></button>}
             <button title="Comments" aria-label="Comments" aria-expanded={commentsOpen} onClick={() => setCommentsOpen(!commentsOpen)}><Icon name="comment" /></button>
-            {boardId && <button className="primary share" title="Share" aria-label="Share" onClick={() => setSharing(true)}><Icon name="share" /><span>Share</span></button>}
+            {boardId && <button className="primary" title="Share" aria-label="Share" onClick={() => setSharing(true)}><Icon name="share" /></button>}
           </div>
         )}
       >
@@ -330,90 +333,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
       <HomeLink href="#" label="Home" />
       {presentation}
       {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={!view} panel={commentsOpen} onPanel={setCommentsOpen} />}
-      {sharing && boardId && <ShareDialog boardId={boardId} owner={!!info?.owner} onClose={() => setSharing(false)} />}
-    </div>
-  );
-}
-
-const DURATIONS = [["1 hour", 1], ["1 day", 24], ["7 days", 168], ["30 days", 720]] as const;
-
-function ShareDialog({ boardId, owner, onClose }: { boardId: string; owner: boolean; onClose: () => void }) {
-  const [edit, setEdit] = useState(true);
-  const [hours, setHours] = useState(24);
-  const [link, setLink] = useState("");
-  const [error, setError] = useState("");
-  const [links, setLinks] = useState<{ token: string; expires: number; edit: number }[]>([]);
-  const loadLinks = () => { if (owner) api(`/api/boards/${boardId}/shares`).then(setLinks, (e) => setError(e.message)); };
-  useEffect(loadLinks, []);
-  const shareUrl = (token: string) => `${location.origin}/#share=${token}`;
-  const cancel = async (token: string) => {
-    if (!confirm("Cancel this link? Anyone using it is disconnected right away.")) return;
-    try {
-      await api(`/api/boards/${boardId}/shares/${token}`, undefined, "DELETE");
-      if (link === shareUrl(token)) setLink("");
-      loadLinks();
-    } catch (e: any) { setError(e.message); }
-  };
-  const editLink = `${location.origin}/#board=${boardId}`;
-  const create = async () => {
-    try {
-      const { token } = await api(`/api/boards/${boardId}/share`, { hours, edit });
-      setLink(shareUrl(token));
-      setError("");
-      loadLinks();
-    } catch (e: any) { setError(e.message); }
-  };
-  return (
-    <Dialog title="Share board" onClose={onClose}>
-      <section>
-        <h3>Anyone with the link</h3>
-        <p className="hint">They only need to enter a name, not sign in.</p>
-        <div className="row">
-          <select value={edit ? "edit" : "view"} onChange={(e) => { setEdit(e.target.value === "edit"); setLink(""); }} aria-label="People with the link">
-            <option value="edit">Can edit</option>
-            <option value="view">Can view</option>
-          </select>
-          <select value={hours} onChange={(e) => { setHours(+e.target.value); setLink(""); }} aria-label="Link expires after">
-            {DURATIONS.map(([label, h]) => <option key={h} value={h}>For {label}</option>)}
-          </select>
-          <button className="primary" onClick={create}>Create link</button>
-        </div>
-        {link && <CopyField value={link} />}
-        {error && <p className="error" role="alert">{error}</p>}
-      </section>
-      {links.length > 0 && (
-        <section>
-          <h3>Active links</h3>
-          <ul className="links">
-            {links.map((l) => (
-              <li key={l.token}>
-                <span>{l.edit ? "Can edit" : "Can view"} <span className="hint">until {new Date(l.expires).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span></span>
-                <CopyButton value={shareUrl(l.token)} />
-                <button className="link danger" onClick={() => cancel(l.token)}>Cancel link</button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <section>
-        <h3>People with an account</h3>
-        <p className="hint">This link lets them edit and never expires.</p>
-        <CopyField value={editLink} />
-      </section>
-    </Dialog>
-  );
-}
-
-function CopyButton({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-  return <button onClick={() => navigator.clipboard.writeText(value).then(() => setCopied(true))}>{copied ? "Copied" : "Copy"}</button>;
-}
-
-function CopyField({ value }: { value: string }) {
-  return (
-    <div className="row">
-      <input readOnly value={value} onFocus={(e) => e.target.select()} aria-label="Link" />
-      <CopyButton key={value} value={value} />
+      {sharing && boardId && <ShareDialog boardId={boardId} name={info?.name ?? "board"} owner={!!info?.owner} onClose={() => setSharing(false)} />}
     </div>
   );
 }

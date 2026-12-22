@@ -2,18 +2,23 @@ import { useEffect, useRef, useState } from "react";
 import { exportToSvg } from "@excalidraw/excalidraw";
 import { api, setPendingFile, type Me } from "./api";
 import { Dialog } from "./Dialog";
+import { Icon } from "./Icon";
 import { Menu } from "./Menu";
+import { ShareDialog } from "./Share";
 import { useTheme } from "./theme";
 import { localAsFile, readLocal, removeLocal } from "./local";
 
 const LOCAL_NAME = "My drawing"; // the one made without an account
 type BoardItem = { id: string; name: string; created: number; folder: string };
-type Open = { kind: "new" } | { kind: "account" } | { kind: "removeLocal" } | { kind: "delete" | "move"; board: BoardItem } | { kind: "renameFolder" } | null;
+type Open = { kind: "new" } | { kind: "account" } | { kind: "removeLocal" } | { kind: "delete" | "move" | "share"; board: BoardItem } | { kind: "newFolder" } | { kind: "renameFolder"; folder: string } | null;
 
+const BOARD_DRAG = "application/x-board"; // a board card being dragged
 const folderHref = (name: string) => (name ? "#folder=" + encodeURIComponent(name) : "#");
 
 export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => void; folder: string }) {
   const [boards, setBoards] = useState<BoardItem[] | null>(null);
+  const [names, setFolders] = useState<string[] | null>(null);
+  const [over, setOver] = useState<string | null>(null); // folder a board is being dragged over
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open>(null);
@@ -22,7 +27,7 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
   const [editing, setEditing] = useState(""); // id of the board being renamed
   const fileInput = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
-  const load = () => api("/api/boards").then(setBoards, (e) => setError(e.message));
+  const load = () => Promise.all([api("/api/boards"), api("/api/folders")]).then(([b, f]) => { setBoards(b); setFolders(f); }, (e) => setError(e.message));
   useEffect(() => { load(); }, []);
 
   const create = async (name: string, file?: File) => {
@@ -46,19 +51,47 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
     api(`/api/boards/${board.id}`, { name }, "PATCH").catch((e) => { show(board.name); setError(`“${board.name}” wasn't renamed: ${e.message}`); });
   };
 
-  const folders = [...new Set(boards?.map((b) => b.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const folder = folders.includes(wanted) ? wanted : ""; // an emptied folder is gone: show all boards
-  const renameFolder = async (to: string) => {
-    await api("/api/folders", { from: folder, to }, "PATCH");
+  const folders = [...(names ?? [])].sort((a, b) => a.localeCompare(b));
+  const folder = !names || names.includes(wanted) ? wanted : ""; // removed or renamed elsewhere: show the boards page
+  const checkNew = (name: string) => { if (folders.includes(name)) throw new Error("You already have a folder with that name"); };
+  const newFolder = async (name: string) => {
+    checkNew(name);
+    await api("/api/folders", { name });
     await load();
     setOpen(null);
-    location.hash = folderHref(to);
   };
+  const renameFolder = async (from: string, to: string) => {
+    if (to !== from) checkNew(to);
+    await api("/api/folders", { from, to }, "PATCH");
+    await load();
+    setOpen(null);
+    if (folder) location.hash = folderHref(to);
+  };
+  const move = async (board: BoardItem, to: string) => { await api(`/api/boards/${board.id}`, { folder: to }, "PATCH"); await load(); };
+  const dropTarget = (to: string) => ({
+    "data-over": over === to || undefined,
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes(BOARD_DRAG)) { e.preventDefault(); setOver(to); } },
+    onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); },
+    onDrop: (e: React.DragEvent) => {
+      const board = boards?.find((b) => b.id === e.dataTransfer.getData(BOARD_DRAG));
+      if (!board) return; // a file: the page opens it
+      e.preventDefault();
+      e.stopPropagation();
+      setOver(null);
+      move(board, to).catch((x) => setError(`“${board.name}” wasn't moved: ${x.message}`));
+    },
+  });
+  const folderMenu = (f: string) => (
+    <Menu label={`Actions for folder ${f}`} icon="dots">
+      <button onClick={() => setOpen({ kind: "renameFolder", folder: f })}>Rename</button>
+      <button onClick={() => renameFolder(f, "").catch((e) => setError(e.message))}>Remove folder, keep boards</button>
+    </Menu>
+  );
 
   const matches = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase());
   const searching = !!query.trim(); // searches every folder
   const showLocal = hasLocal && matches(LOCAL_NAME) && (searching || !folder);
-  const shown = boards?.filter((b) => matches(b.name) && (searching || !folder || b.folder === folder));
+  const shown = boards?.filter((b) => matches(b.name) && (searching || b.folder === folder));
 
   return (
     <div className={"wall" + (dropping ? " dropping" : "")}
@@ -84,20 +117,29 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
       <main>
         {error && <p className="error" role="alert">{error}</p>}
 
-        {folders.length > 0 && (
-          <nav className="folders" aria-label="Folders">
-            {["", ...folders].map((f) => (
-              <a key={f} href={folderHref(f)} aria-current={!searching && f === folder ? "page" : undefined}>{f || "All boards"}</a>
-            ))}
-            {folder && !searching && (
-              <Menu label={`Actions for folder ${folder}`} icon="dots">
-                <button onClick={() => setOpen({ kind: "renameFolder" })}>Rename folder</button>
-                <button onClick={() => renameFolder("").catch((e) => setError(e.message))}>Remove folder, keep boards</button>
-              </Menu>
-            )}
+        {folder && !searching && (
+          <nav className="crumbs" aria-label="Folder">
+            <a href="#" {...dropTarget("")}>Boards</a>
+            <Icon name="folder" />
+            <h2>{folder}</h2>
+            {folderMenu(folder)}
           </nav>
         )}
-        {!!boards?.length && !shown?.length && !showLocal && <p className="hint">No boards match “{query}”.</p>}
+        {!folder && !searching && (folders.length > 0 || !!boards?.length) && (
+          <ul className="folders" aria-label="Folders">
+            {folders.map((f) => {
+              const count = boards?.filter((b) => b.folder === f).length ?? 0;
+              return (
+                <li key={f} {...dropTarget(f)}>
+                  <a href={folderHref(f)} draggable={false}><Icon name="folder" /><span><b title={f}>{f}</b><small className="hint">{count === 1 ? "1 board" : `${count} boards`}</small></span></a>
+                  {folderMenu(f)}
+                </li>
+              );
+            })}
+            <li className="add"><button onClick={() => setOpen({ kind: "newFolder" })}><Icon name="addFolder" />New folder</button></li>
+          </ul>
+        )}
+        {searching && !shown?.length && !showLocal && <p className="hint">No boards match “{query}”.</p>}
 
         <ul className="sheets">
           {!searching && (
@@ -114,6 +156,9 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
               <p>Your boards will show up here. Share a board's link to draw with other people, or drop an .excalidraw file on this page to open it.</p>
             </li>
           )}
+          {folder && !searching && boards && !shown?.length && (
+            <li className="empty"><p>This folder is empty. Drag boards onto it, or use “Move to folder” in a board's menu.</p></li>
+          )}
           {showLocal && (
             <li>
               <a href="#local" aria-label={`Open ${LOCAL_NAME}`}><Preview load={async () => readLocal()} /></a>
@@ -128,17 +173,18 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
             </li>
           )}
           {shown?.map((b) => (
-            <li key={b.id}>
-              <a href={"#board=" + b.id} aria-label={`Open ${b.name}`}><Preview load={() => api(`/api/boards/${b.id}/scene`)} /></a>
+            <li key={b.id} draggable={editing !== b.id} onDragStart={(e) => { e.dataTransfer.setData(BOARD_DRAG, b.id); e.dataTransfer.effectAllowed = "move"; }}>
+              <a draggable={false} href={"#board=" + b.id} aria-label={`Open ${b.name}`}><Preview load={() => api(`/api/boards/${b.id}/scene`)} /></a>
               <div className="sheet-row">
                 <BoardName name={b.name} editing={editing === b.id} onEdit={() => setEditing(b.id)} onDone={(name) => rename(b, name)} />
                 <Menu label={`Actions for ${b.name}`} icon="dots">
+                  <button onClick={() => setOpen({ kind: "share", board: b })}>Share</button>
                   <button onClick={() => setEditing(b.id)}>Rename</button>
                   <button onClick={() => setOpen({ kind: "move", board: b })}>Move to folder</button>
                   <button className="danger" onClick={() => setOpen({ kind: "delete", board: b })}>Delete</button>
                 </Menu>
               </div>
-              <p className="hint sheet-note">{new Date(b.created).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}{b.folder && !(folder && !searching) && `, in ${b.folder}`}</p>
+              <p className="hint sheet-note">{new Date(b.created).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}{searching && b.folder && `, in ${b.folder}`}</p>
             </li>
           ))}
         </ul>
@@ -148,11 +194,15 @@ export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => v
         <NameDialog title="New board" label="Board name" initial="Untitled" action="Create board" max={100} onClose={() => setOpen(null)} onSave={create} />
       )}
       {open?.kind === "renameFolder" && (
-        <NameDialog title="Rename folder" label="Folder name" initial={folder} action="Rename folder" max={60} onClose={() => setOpen(null)} onSave={renameFolder} />
+        <NameDialog title="Rename folder" label="Folder name" initial={open.folder} action="Rename folder" max={60} onClose={() => setOpen(null)} onSave={(to) => renameFolder(open.folder, to)} />
       )}
+      {open?.kind === "newFolder" && (
+        <NameDialog title="New folder" label="Folder name" initial="" action="Create folder" max={60} onClose={() => setOpen(null)} onSave={newFolder} />
+      )}
+      {open?.kind === "share" && <ShareDialog boardId={open.board.id} name={open.board.name} owner onClose={() => setOpen(null)} />}
       {open?.kind === "move" && (
         <MoveDialog board={open.board} folders={folders} onClose={() => setOpen(null)}
-          onMove={async (to) => { await api(`/api/boards/${open.board.id}`, { folder: to }, "PATCH"); await load(); setOpen(null); }} />
+          onMove={(to) => move(open.board, to)} />
       )}
       {open?.kind === "delete" && (
         <DeleteDialog board={open.board} onClose={() => setOpen(null)} onDone={() => { setOpen(null); load(); }} />
@@ -204,32 +254,30 @@ function NameDialog({ title, label, initial, action, note, max, onSave, onClose 
   );
 }
 
-const NEW_FOLDER = "\n"; // can't be a real name
+// Pick a folder to move there right away, or name a new one
 function MoveDialog({ board, folders, onMove, onClose }: { board: BoardItem; folders: string[]; onMove: (folder: string) => Promise<void>; onClose: () => void }) {
-  const [to, setTo] = useState(folders.length ? board.folder : NEW_FOLDER);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const move = async (to: string) => {
+    if (to === board.folder) return onClose();
+    setBusy(true);
+    try { await onMove(to); onClose(); } catch (x: any) { setError(x.message); setBusy(false); }
+  };
   return (
     <Dialog title={`Move “${board.name}”`} onClose={onClose}>
-      <form onSubmit={async (e) => {
-        e.preventDefault();
-        const name = to === NEW_FOLDER ? String(new FormData(e.currentTarget).get("name")).trim() : to;
-        if (!name && to === NEW_FOLDER) return setError("Enter a folder name");
-        setBusy(true);
-        try { await onMove(name); } catch (x: any) { setError(x.message); setBusy(false); }
-      }}>
-        {folders.length > 0 && (
-          <label>Folder
-            <select value={to} onChange={(e) => setTo(e.target.value)}>
-              <option value="">No folder</option>
-              {folders.map((f) => <option key={f}>{f}</option>)}
-              <option value={NEW_FOLDER}>New folder</option>
-            </select>
-          </label>
-        )}
-        {to === NEW_FOLDER && <label>New folder name<input name="name" maxLength={60} required autoFocus /></label>}
+      {folders.length > 0 && (
+        <ul className="choices">
+          {["", ...folders].map((f) => (
+            <li key={f}><button disabled={busy} aria-current={f === board.folder || undefined} onClick={() => move(f)}>
+              <Icon name={f ? "folder" : "close"} /><span>{f || "No folder"}</span>{f === board.folder && <Icon name="check" />}
+            </button></li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={(e) => { e.preventDefault(); const name = String(new FormData(e.currentTarget).get("name")).trim(); name ? move(name) : setError("Enter a folder name"); }}>
+        <label htmlFor="new-folder">New folder</label>
+        <div className="row"><input id="new-folder" name="name" maxLength={60} required placeholder="Folder name" /><button className="primary" disabled={busy}>Create and move</button></div>
         {error && <p className="error" role="alert">{error}</p>}
-        <footer><button className="primary" disabled={busy}>Move board</button></footer>
       </form>
     </Dialog>
   );
@@ -253,7 +301,7 @@ function DeleteDialog({ board, onClose, onDone }: { board: BoardItem; onClose: (
 function BoardName({ name, editing, onEdit, onDone }: { name: string; editing: boolean; onEdit: () => void; onDone: (name: string) => void }) {
   const refocus = useRef(false); // finished with the keyboard: keep focus here
   if (!editing) return (
-    <button className="sheet-name" title="Click to rename" aria-label={`Rename ${name}`} onClick={onEdit}
+    <button className="sheet-name" title={`${name}\nClick to rename`} aria-label={`Rename ${name}`} onClick={onEdit}
       ref={(el) => { if (el && refocus.current) { refocus.current = false; el.focus(); } }}><span>{name}</span></button>
   );
   return (
@@ -287,7 +335,7 @@ function Preview({ load }: { load: () => Promise<any[]> }) {
     seen.observe(ref.current!);
     return () => seen.disconnect();
   }, []);
-  return <span ref={ref} className="sheet">{src && <img src={src} alt="" />}</span>;
+  return <span ref={ref} className="sheet">{src && <img src={src} alt="" draggable={false} />}</span>;
 }
 
 // Two people drawing on one board
