@@ -113,7 +113,12 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
       {open?.kind === "account" && (
         <NameDialog title="Account" label="Your name" initial={me.name} action="Save name" max={40} onClose={() => setOpen(null)}
           note={`Shown on your cursor when you draw with others. You sign in as ${me.email}.`}
-          onSave={async (name) => { onMe(await api("/api/me", { name }, "PATCH")); setOpen(null); }}>
+          onSave={async (name) => {
+            const saved: Me = await api("/api/me", { name }, "PATCH");
+            if (!saved.name) throw new Error("Your name wasn't saved. Try again in a minute."); // older server, mid-update
+            onMe(saved);
+            setOpen(null);
+          }}>
           <button type="button" onClick={() => api("/api/logout", {}).then(() => location.reload())}>Sign out</button>
         </NameDialog>
       )}

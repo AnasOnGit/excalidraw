@@ -89,7 +89,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
           timer.current ??= setTimeout(write, 300);
         }}
         renderTopRightUI={() => (
-          <div className="board-bar"><a className="button" href="#">{signedIn ? "Boards" : "Sign in to share"}</a></div>
+          <div className="board-bar"><a className="button" href={signedIn ? "#" : "#login"}>{signedIn ? "Boards" : "Sign in to share"}</a></div>
         )}
       />
     </div>
