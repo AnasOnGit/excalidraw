@@ -39,8 +39,8 @@
 :where(.wall, .welcome, dialog, .board-bar) :where(button):disabled { cursor: default; color: var(--ink-soft); border-color: var(--line); }
 :where(.wall, .welcome, dialog, .board-bar) .primary { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
 :where(.wall, .welcome, dialog, .board-bar) .primary:hover { background: var(--primary-hover); }
-.wall .actions .primary { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
-.wall .actions .primary:hover { border-color: var(--ink); background: var(--highlight); }
+.wall .topbar .primary { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
+.wall .topbar .primary:hover { border-color: var(--ink); background: var(--highlight); }
 dialog .destructive { background: var(--stop); border-color: var(--stop); color: var(--sheet); }
 :where(.wall, .welcome, dialog) .link {
   min-height: 0; padding: 2px 0; border: 0; background: none; font-size: inherit; text-decoration: underline; text-underline-offset: 3px;
@@ -56,31 +56,32 @@ dialog .destructive { background: var(--stop); border-color: var(--stop); color:
 /* Home: a wall of sheets */
 .wall { min-height: 100%; box-sizing: border-box; background: var(--wall); padding: 28px clamp(20px, 5vw, 72px) 72px; }
 .wall.dropping { box-shadow: inset 0 0 0 6px var(--highlight); }
-.topbar { display: flex; align-items: center; gap: 16px; }
+.topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
 .topbar h1 { margin-right: auto; }
 .topbar input { width: min(280px, 40vw); }
-.wall .account { padding: 0 14px 0 6px; gap: 10px; background: none; border-color: transparent; }
-.account-name { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
-.avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: var(--sheet); }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 24px 0 36px; }
-.actions .hint { margin-left: 6px; }
+.menu-button { width: 42px; padding: 0; background: none; border-color: transparent; }
+.menu-button svg { width: 20px; fill: none; stroke: currentColor; stroke-linecap: round; }
+.menu { position: absolute; inset: auto; margin: 0; padding: 6px; min-width: 190px; box-sizing: border-box; color: var(--ink); background: var(--sheet);
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 28px -12px var(--shadow); }
+.menu button { display: flex; justify-content: flex-start; width: 100%; padding: 0 12px; border: 0; background: none; }
+.menu button:hover, .menu button:focus-visible { background: var(--wall); }
+.menu-who { display: grid; max-width: 260px; padding: 8px 12px 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .wall .error { margin-bottom: 24px; }
 .sheets { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 40px 32px; }
 .sheets a { display: block; color: inherit; text-decoration: none; border-radius: 2px; }
 .sheet { display: block; aspect-ratio: 4 / 3; background: var(--paper); border-radius: 2px; box-shadow: 0 1px 0 var(--edge), 0 10px 16px -12px var(--shadow); overflow: hidden; }
 .sheet img { display: block; width: 100%; height: 100%; object-fit: contain; }
 :root:not([data-theme="light"]) .sheet img { filter: invert(93%) hue-rotate(180deg); } /* same as the editor's dark canvas */
-.sheet-name { display: inline; font: 400 21px/1.35 var(--font); overflow-wrap: anywhere;
-  background: linear-gradient(var(--mark), var(--mark)) no-repeat 0 85% / 0 45%; transition: background-size .18s ease-out; }
-.sheets .sheet { margin-bottom: 14px; }
-.sheets a:hover .sheet-name, .sheets a:focus-visible .sheet-name { background-size: 100% 45%; }
-.sheet-meta { display: flex; gap: 14px; align-items: baseline; margin-top: 4px; font-size: 15px; color: var(--ink-soft); }
-.sheet-meta span { margin-right: auto; }
-.sheet-meta .link { color: var(--ink-soft); text-decoration: none; }
-.sheet-meta .link:hover, .sheet-meta .link:focus-visible { color: var(--ink); text-decoration: underline; }
-.sheet-meta .danger:hover, .sheet-meta .danger:focus-visible { color: var(--stop); }
-.local-note { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; background: var(--sheet); border-radius: 2px; padding: 12px 16px; margin-bottom: 32px; }
-.local-note p { margin-right: auto; }
+.sheet-row { display: flex; align-items: flex-start; gap: 4px; }
+.sheet-row .menu-button { margin-left: auto; flex: none; }
+.sheets .sheet-name { flex: 0 1 auto; min-width: 0; min-height: 0; margin: 4px 0 0 -7px; padding: 2px 6px; font: 400 21px/1.35 var(--font); text-align: left; white-space: normal; overflow-wrap: anywhere;
+  color: inherit; background: none; border: 1px solid transparent; border-radius: 6px; }
+.sheets button.sheet-name { cursor: text; }
+/* A marker stroke behind the name, on each line of it */
+.sheet-name span { background: linear-gradient(var(--mark), var(--mark)) no-repeat 0 85% / 0 45%; transition: background-size .18s ease-out; }
+.sheets a:is(:hover, :focus-visible) + .sheet-row .sheet-name span, button.sheet-name:is(:hover, :focus-visible) span { background-size: 100% 45%; }
+.sheets input.sheet-name { flex: 1; background: var(--sheet); border-color: var(--ink); outline: 3px solid var(--highlight); outline-offset: 0; }
+.sheets .sheet { margin-bottom: 8px; }
 .empty { display: grid; justify-items: start; gap: 20px; }
 .empty p { max-width: 44ch; font-size: 18px; }
 .empty .scribble { width: min(420px, 100%); background: var(--sheet); border-radius: 2px; }
@@ -161,10 +162,9 @@ dialog .row input { flex: 1; }
   .welcome aside { display: none; }
   .topbar { flex-wrap: wrap; }
   .topbar input { order: 3; width: 100%; box-sizing: border-box; }
-  .account-name, .actions .hint { display: none; }
   .banner { bottom: 76px; max-width: 86vw; }
 }
 @media (prefers-reduced-motion: reduce) {
   .scribble .strokes path { animation: none; }
-  .sheet-name { transition: none; }
+  .sheet-name span { transition: none; }
 }
