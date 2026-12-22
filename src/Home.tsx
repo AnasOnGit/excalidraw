@@ -54,11 +54,11 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
       onDrop={(e) => { e.preventDefault(); setDropping(false); openFile(e.dataTransfer.files[0]); }}>
       <header className="topbar">
+        <img className="logo" src="/favicon.svg" alt="" />
         <h1>Boards</h1>
         {!!boards?.length && (
           <input type="search" placeholder="Search boards" aria-label="Search boards" value={query} onChange={(e) => setQuery(e.target.value)} />
         )}
-        <button className="primary" onClick={() => setOpen({ kind: "new" })}>New board</button>
         <Menu label="Menu" icon="bars">
           <p className="menu-who">{me.name}<span className="hint">{me.email}</span></p>
           <button onClick={() => setOpen({ kind: "account" })}>Edit your name</button>
@@ -72,15 +72,23 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
       <main>
         {error && <p className="error" role="alert">{error}</p>}
 
-        {boards && !boards.length && !hasLocal && (
-          <div className="empty">
-            <Scribble />
-            <p>Your boards will hang here. Start one and share its link to draw with other people, or drop an .excalidraw file on this page.</p>
-          </div>
-        )}
         {!!boards?.length && !shown?.length && !showLocal && <p className="hint">No boards match “{query}”.</p>}
 
         <ul className="sheets">
+          {!query.trim() && (
+            <li className="new">
+              <button onClick={() => setOpen({ kind: "new" })}>
+                <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 9c.6 10 .3 20-.2 30M9 24.4c10-.9 20-.8 30-.2" /></svg>
+                New board
+              </button>
+            </li>
+          )}
+          {boards && !boards.length && !hasLocal && (
+            <li className="empty">
+              <Scribble />
+              <p>Your boards will show up here. Share a board's link to draw with other people, or drop an .excalidraw file on this page to open it.</p>
+            </li>
+          )}
           {showLocal && (
             <li>
               <a href="#local" aria-label={`Open ${LOCAL_NAME}`}><Preview load={async () => readLocal()} /></a>
@@ -91,7 +99,7 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
                   <button className="danger" onClick={() => setOpen({ kind: "removeLocal" })}>Remove</button>
                 </Menu>
               </div>
-              <p className="hint">Saved only in this browser</p>
+              <p className="hint sheet-note">Saved only in this browser</p>
             </li>
           )}
           {shown?.map((b) => (
@@ -104,7 +112,7 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
                   <button className="danger" onClick={() => setOpen({ kind: "delete", board: b })}>Delete</button>
                 </Menu>
               </div>
-              <p className="hint">{new Date(b.created).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</p>
+              <p className="hint sheet-note">{new Date(b.created).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</p>
             </li>
           ))}
         </ul>
