@@ -1,0 +1,25 @@
+:root { font-family: system-ui, sans-serif; color: #1e1e1e; --accent: #6965db; }
+.page { max-width: 720px; margin: 48px auto; padding: 0 20px; }
+.page.narrow { max-width: 360px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+header.row h1 { margin-right: auto; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+input, select { font: inherit; padding: 8px 10px; border: 1px solid #ccc; border-radius: 8px; }
+.row input { flex: 1; min-width: 0; }
+button, .button { font: inherit; font-size: 14px; padding: 8px 14px; border: 1px solid #ccc; border-radius: 8px;
+  background: #fff; color: inherit; cursor: pointer; text-decoration: none; }
+button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.link { border: 0; padding: 0; background: none; color: var(--accent); text-decoration: underline; }
+button.link.danger { color: #c92a2a; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.error { color: #c92a2a; margin: 0; }
+.muted { color: #777; font-size: 14px; }
+.boards { list-style: none; padding: 0; margin-top: 24px; }
+.boards li { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid #eee; }
+.boards a { margin-right: auto; color: inherit; font-weight: 500; }
+.overlay { position: fixed; inset: 0; background: #0005; display: grid; place-items: center; z-index: 10; }
+.dialog { background: #fff; padding: 24px; border-radius: 12px; width: min(480px, 90vw); }
+.dialog h2 { margin: 0; }
+.banner { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 5;
+  background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 6px 12px; font-size: 13px; }
