@@ -112,7 +112,10 @@ async function comments(req: Request, access: Access, user: { id: string; email:
     return added.meta.changes ? changed() : err(409, "This board has 1,000 comments. Delete some first.");
   }
   if (req.method === "PATCH" && id) {
-    await db().prepare("UPDATE comments SET resolved = ? WHERE id = ? AND board_id = ? AND parent IS NULL").bind(body.resolved === true ? 1 : 0, id, boardId).run();
+    const moved = body.x !== undefined || body.y !== undefined;
+    if (moved && !(Number.isFinite(body.x) && Number.isFinite(body.y))) return err(400, "Invalid position");
+    await db().prepare("UPDATE comments SET resolved = COALESCE(?, resolved), x = COALESCE(?, x), y = COALESCE(?, y) WHERE id = ? AND board_id = ? AND parent IS NULL")
+      .bind(typeof body.resolved === "boolean" ? +body.resolved : null, moved ? body.x : null, moved ? body.y : null, id, boardId).run();
     return changed();
   }
   if (req.method === "DELETE" && id) {

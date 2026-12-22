@@ -46,3 +46,8 @@ export function EditorMenu({ lang, onLang, onPresent }: { lang: string; onLang: 
     </>
   );
 }
+
+// The logo beside the menu button, as on excalidraw.com
+export const HomeLink = ({ href, label }: { href: string; label: string }) => (
+  <a className="home-link" href={href} title={label} aria-label={label}><img src="/favicon.svg" alt="" /></a>
+);
