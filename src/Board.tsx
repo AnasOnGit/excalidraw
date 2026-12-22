@@ -4,6 +4,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { api, takePendingFile } from "./api";
 import { Dialog } from "./Dialog";
+import { useTheme } from "./theme";
 import { dropImage, getImage, putImage } from "./local";
 
 // boardId: signed-in user. shareToken: guest with a link, who may only view unless the link allows editing.
@@ -52,6 +53,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   const library = boardId ? accountLibrary : guestLibrary;
   const [xapi, setXapi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [info, setInfo] = useState<{ name: string; expires?: number; owner?: boolean } | null>(null);
+  const [theme, setTheme] = useTheme();
   const [ended, setEnded] = useState("");
   const [sharing, setSharing] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("offline");
@@ -293,10 +295,12 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
       <Excalidraw
         excalidrawAPI={setXapi}
         autoFocus
+        theme={theme}
+        UIOptions={{ canvasActions: { toggleTheme: true } }}
         isCollaborating={!view}
         viewModeEnabled={view}
         name={info?.name}
-        onChange={queueSync}
+        onChange={(_, appState) => { setTheme(appState.theme); queueSync(); }}
         onPointerUpdate={({ pointer, button }) => { if (!view) sendPointer({ pointer, button }); }}
         renderTopRightUI={() => view ? null : (
           <div className="board-bar">

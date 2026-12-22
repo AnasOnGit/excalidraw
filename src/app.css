@@ -5,10 +5,18 @@
 }
 
 :root {
-  --wall: #e3eaed; --sheet: #fff; --ink: #17324d; --ink-soft: #526a7d; --line: #b9c8d0;
-  --highlight: #ffe04a; --stop: #b3261e;
-  color-scheme: light; background: var(--sheet); color: var(--ink);
+  --wall: #0f1a24; --sheet: #1a2733; --ink: #e6eef4; --ink-soft: #a3b5c3; --line: #3d5163;
+  --highlight: #ffe04a; --on-highlight: #17324d; --mark: #7a6500; --stop: #ff9d93; --primary-hover: #fff;
+  --paper: #121212; --edge: #2c3d4c; --shadow: #000a;
+  color-scheme: dark; background: var(--sheet); color: var(--ink);
   font: 400 16px/1.5 Assistant, system-ui, sans-serif;
+}
+
+[data-theme="light"] {
+  --wall: #e3eaed; --sheet: #fff; --ink: #17324d; --ink-soft: #526a7d; --line: #b9c8d0;
+  --mark: var(--highlight); --stop: #b3261e; --primary-hover: #0d2236;
+  --paper: #fff; --edge: #a9bac4; --shadow: #17324d59;
+  color-scheme: light;
 }
 
 /* Scoped with :where so none of this reaches the drawing editor's own controls */
@@ -28,11 +36,11 @@
 }
 :where(.wall, .welcome, dialog, .board-bar) :where(button, .button):hover { border-color: var(--ink); }
 :where(.wall, .welcome, dialog, .board-bar) :where(button):disabled { cursor: default; color: var(--ink-soft); border-color: var(--line); }
-:where(.wall, .welcome, dialog, .board-bar) .primary { background: var(--ink); border-color: var(--ink); color: #fff; }
-:where(.wall, .welcome, dialog, .board-bar) .primary:hover { background: #0d2236; }
-.wall .actions .primary { background: var(--highlight); border-color: var(--highlight); color: var(--ink); }
+:where(.wall, .welcome, dialog, .board-bar) .primary { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+:where(.wall, .welcome, dialog, .board-bar) .primary:hover { background: var(--primary-hover); }
+.wall .actions .primary { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
 .wall .actions .primary:hover { border-color: var(--ink); background: var(--highlight); }
-dialog .destructive { background: var(--stop); border-color: var(--stop); color: #fff; }
+dialog .destructive { background: var(--stop); border-color: var(--stop); color: var(--sheet); }
 :where(.wall, .welcome, dialog) .link {
   min-height: 0; padding: 2px 0; border: 0; background: none; font-size: inherit; text-decoration: underline; text-underline-offset: 3px;
 }
@@ -52,16 +60,17 @@ dialog .destructive { background: var(--stop); border-color: var(--stop); color:
 .topbar input { width: min(280px, 40vw); }
 .wall .account { padding: 0 14px 0 6px; gap: 10px; background: none; border-color: transparent; }
 .account-name { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
-.avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: #fff; }
+.avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: var(--sheet); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 24px 0 36px; }
 .actions .hint { margin-left: 6px; }
 .wall .error { margin-bottom: 24px; }
 .sheets { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 40px 32px; }
 .sheets a { display: block; color: inherit; text-decoration: none; border-radius: 2px; }
-.sheet { display: block; aspect-ratio: 4 / 3; background: var(--sheet); border-radius: 2px; box-shadow: 0 1px 0 #a9bac4, 0 10px 16px -12px #17324d59; overflow: hidden; }
+.sheet { display: block; aspect-ratio: 4 / 3; background: var(--paper); border-radius: 2px; box-shadow: 0 1px 0 var(--edge), 0 10px 16px -12px var(--shadow); overflow: hidden; }
 .sheet img { display: block; width: 100%; height: 100%; object-fit: contain; }
+:root:not([data-theme="light"]) .sheet img { filter: invert(93%) hue-rotate(180deg); } /* same as the editor's dark canvas */
 .sheet-name { display: inline; font: 400 21px/1.35 "Board Hand", Assistant, sans-serif; overflow-wrap: anywhere;
-  background: linear-gradient(var(--highlight), var(--highlight)) no-repeat 0 85% / 0 45%; transition: background-size .18s ease-out; }
+  background: linear-gradient(var(--mark), var(--mark)) no-repeat 0 85% / 0 45%; transition: background-size .18s ease-out; }
 .sheets .sheet { margin-bottom: 14px; }
 .sheets a:hover .sheet-name, .sheets a:focus-visible .sheet-name { background-size: 100% 45%; }
 .sheet-meta { display: flex; gap: 14px; align-items: baseline; margin-top: 4px; font-size: 15px; color: var(--ink-soft); }
@@ -96,8 +105,8 @@ dialog .destructive { background: var(--stop); border-color: var(--stop); color:
 .cursor.two path { fill: #ff8f6b; }
 
 /* Dialogs */
-dialog { width: min(480px, calc(100vw - 32px)); box-sizing: border-box; max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 10px; color: var(--ink); background: var(--sheet); box-shadow: 0 24px 60px -20px #17324d99; font: 400 16px/1.5 Assistant, system-ui, sans-serif; }
-dialog::backdrop { background: #17324d73; }
+dialog { width: min(480px, calc(100vw - 32px)); box-sizing: border-box; max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 10px; color: var(--ink); background: var(--sheet); box-shadow: 0 24px 60px -20px var(--shadow); font: 400 16px/1.5 Assistant, system-ui, sans-serif; }
+dialog::backdrop { background: #0a141dA6; }
 .dialog-body { display: grid; gap: 20px; padding: 24px; }
 .dialog-body > header { display: flex; justify-content: space-between; align-items: center; }
 .dialog-body form, .dialog-body section { display: grid; gap: 12px; min-width: 0; }
@@ -120,7 +129,7 @@ dialog .row input { flex: 1; }
 /* Phones: the toolbar fills the top row, so the bar sits under it */
 .excalidraw--mobile .board-bar { position: fixed; top: 72px; left: 16px; }
 .board-bar .save { min-width: 72px; }
-.board-bar .save.unsaved { background: var(--highlight); border-color: var(--highlight); }
+.board-bar .save.unsaved { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
 .board-bar .save.failed { border-color: var(--stop); color: var(--stop); }
 .banner { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 3; max-width: 46vw; text-align: center;
   background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; font-size: 14px; }
