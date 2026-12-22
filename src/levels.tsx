@@ -202,7 +202,7 @@ export class Levels {
       if (!contents.length) continue;
       const f = this.fit(block, contents), size = v.zoom * f.full;
       const slack = 0.25 / v.zoom; // the middle of the screen may be just beside a flat block
-      if ((size >= 0.75 || (v.zoom >= 29.9 && size > 0.3)) && Math.abs(v.x - f.cx) < f.w / 2 + slack * s.width && Math.abs(v.y - f.cy) < f.h / 2 + slack * s.height) return this.enter(block, v);
+      if ((size >= 0.9 || (v.zoom >= 29.9 && size > 0.3)) && Math.abs(v.x - f.cx) < f.w / 2 + slack * s.width && Math.abs(v.y - f.cy) < f.h / 2 + slack * s.height) return this.enter(block, v);
     }
   };
 
@@ -283,6 +283,8 @@ export function useLevels(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObje
   return levels;
 }
 
+const roundOf = (e: El) => (e.type === "rectangle" && e.roundness ? Math.min(32, Math.min(e.width, e.height) / 4) : 0); // the corners the engine draws
+
 type Mark = { id: string; size: string; count: number; selected: boolean };
 
 /** Over the drawing: what is inside each block as you come closer, a button to open it, and the way back */
@@ -315,9 +317,9 @@ export function Inside({ levels, xapi, view, name }: { levels: Levels; xapi: Exc
   if (f && around?.elements.length && screen.width && shown > 0) {
     const scale = screen.zoom / f.scale, [l, t] = boundsOf(around.elements);
     const place = (x: number, y: number) => at(f.mx + (x - f.cx) / f.scale, f.my + (y - f.cy) / f.scale);
-    const hole = place(f.cx - f.w / 2, f.cy - f.h / 2), w = f.w * scale, h = f.h * scale;
+    const hole = place(f.cx - f.w / 2, f.cy - f.h / 2), w = f.w * scale, h = f.h * scale, c = roundOf(around.block) * scale;
     nearby = (
-      <div className="around" style={{ opacity: shown / 2, clipPath: `path(evenodd, "M0 0H${screen.width}V${screen.height}H0ZM${hole.left} ${hole.top}h${w}v${h}h${-w}Z")` }}>
+      <div className="around" style={{ opacity: shown / 2, clipPath: `path(evenodd, "M0 0H${screen.width}V${screen.height}H0ZM${hole.left + c} ${hole.top}h${w - 2 * c}a${c} ${c} 0 0 1 ${c} ${c}v${h - 2 * c}a${c} ${c} 0 0 1 ${-c} ${c}h${2 * c - w}a${c} ${c} 0 0 1 ${-c} ${-c}v${2 * c - h}a${c} ${c} 0 0 1 ${c} ${-c}Z")` }}>
         <div style={{ position: "absolute", ...place(l, t) }}><Contents key={levels.level + look.around + look.theme + look.files} elements={around.elements} files={xapi.getFiles()} dark={look.theme === "dark"} scale={scale} /></div>
       </div>
     );
@@ -334,12 +336,18 @@ export function Inside({ levels, xapi, view, name }: { levels: Levels; xapi: Exc
           const { left, top } = at(f.cx - f.w / 2, f.cy - f.h / 2), width = f.w * screen.zoom, height = f.h * screen.zoom;
           if (left > screen.width || top > screen.height || left + width < 0 || top + height < 0) return null;
           const corner = at(block.x + block.width, block.y + block.height);
+          // Coming closer: first the block fades, then what is inside appears, while everything around it fades too. Going in at 0.9 then changes nothing on screen
+          const ramp = (from: number, to: number) => Math.min(1, Math.max(0, (size - from) / (to - from)));
+          const off = Math.max(Math.abs(left + width / 2 - screen.width / 2) - width / 2, Math.abs(top + height / 2 - screen.height / 2) - height / 2) / screen.width; // how far the middle of the screen is beside it
+          const veil = m.count ? ramp(0.55, 0.88) * Math.min(1, Math.max(0, 1 - off / 0.25)) : 0;
+          const paper = { background: look.background, filter: look.theme === "dark" ? "invert(93%) hue-rotate(180deg)" : undefined };
           return (
             <div key={m.id}>
+              {m.count > 0 && size > 0.15 && <i className="veil" style={{ ...paper, opacity: veil }} />}
               {m.count > 0 && size > 0.15 && (
-                <div className="inside" style={{ left, top, width, height, opacity: Math.min(1, Math.max(0, (size - 0.3) / 0.25)) }}>
-                  <i style={{ background: look.background, filter: look.theme === "dark" ? "invert(93%) hue-rotate(180deg)" : undefined }} />
-                  <Contents key={m.count + look.theme + look.files} elements={contents} files={xapi.getFiles()} dark={look.theme === "dark"} scale={f.scale * screen.zoom} />
+                <div className="inside" style={{ left, top, width, height, zIndex: veil ? 1 : undefined }}>
+                  <i style={{ ...paper, opacity: ramp(0.35, 0.65), borderRadius: roundOf(block) * screen.zoom }} />
+                  <div style={{ opacity: ramp(0.45, 0.85) }}><Contents key={m.count + look.theme + look.files} elements={contents} files={xapi.getFiles()} dark={look.theme === "dark"} scale={f.scale * screen.zoom} /></div>
                 </div>
               )}
               {size < 0.6 && block.width * screen.zoom > 48 && (

@@ -291,6 +291,8 @@ kbd { font: 400 13px/1 var(--font); color: var(--ink-soft); padding: 4px 6px; ba
 [data-theme="light"] .fonts label:has(:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .fonts label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
 .fonts input { position: absolute; opacity: 0; }
+dialog .fonts + .check { display: flex; align-items: center; gap: 10px; }
+.fonts + .check input { width: auto; min-height: 0; margin: 0; }
 .fonts b { font-size: 28px; font-weight: 600; line-height: 1.2; }
 /* The handwriting has one weight; these have several */
 [data-plain-font] .panel h1 { font-weight: 600; letter-spacing: -.02em; }
@@ -329,6 +331,8 @@ kbd { font: 400 13px/1 var(--font); color: var(--ink-soft); padding: 4px 6px; ba
 /* On the board */
 .editor { height: 100%; position: relative; }
 .excalidraw.excalidraw { --ui-font: var(--font); }
+/* The editor stays in Excalidraw's font, unless the one picked for the site is wanted there too (font.tsx) */
+:root:has(.editor):not([data-editor-font]) { --font: "Board Hand", Assistant, system-ui, sans-serif !important; }
 .excalidraw .language { width: 100%; height: 2rem; }
 .glyph { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 /* Right-click menu: icons come from contextMenu.ts */
@@ -457,13 +461,16 @@ kbd { font: 400 13px/1 var(--font); color: var(--ink-soft); padding: 4px 6px; ba
   .scribble .strokes path { animation: none; }
   .sheet-name span, .peek .sheet { transition: none; }
   .drawer { animation: none; }
+  .levels :is(.inside > *, .veil) { transition: none; }
 }
 
 /* Drawings inside blocks (levels.tsx) */
 .levels { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
 .levels .inside { position: absolute; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
-.levels .inside i { position: absolute; inset: 0; }
-.levels .inside img { position: relative; max-width: none; }
+.levels .inside i, .levels .veil { position: absolute; inset: 0; }
+.levels :is(.inside > *, .veil) { transition: opacity .25s; } /* a mouse wheel zooms in steps */
+.levels .inside > div { position: relative; display: grid; place-items: center; }
+.levels .inside img { max-width: none; }
 .levels .around { position: absolute; inset: 0; }
 .levels .around img { display: block; max-width: none; }
 .open-inside { position: absolute; width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); color: var(--ink); pointer-events: auto; }
