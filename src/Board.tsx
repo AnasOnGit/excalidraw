@@ -168,6 +168,9 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
     if (!xapi) return;
     const have = xapi.getFiles();
     const base = shareToken ? `/api/share/${shareToken}/files/` : `/api/boards/${boardId}/files/`;
+    // The server deletes images some time after they leave the drawing, so one that comes back by undo is sent again
+    const used = new Set<string>(xapi.getSceneElements().map((e: any) => e.fileId));
+    for (const id of uploaded.current) if (!used.has(id)) uploaded.current.delete(id);
     for (const e of xapi.getSceneElements()) {
       if (e.type !== "image" || !e.fileId) continue;
       const id = e.fileId;

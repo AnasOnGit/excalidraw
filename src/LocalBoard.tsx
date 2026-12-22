@@ -6,7 +6,7 @@ import { guestLibrary, useWheelZoom } from "./Board";
 import { EditorMenu, useLanguage } from "./editor";
 import { usePresent } from "./Present";
 import { useTheme } from "./theme";
-import { LOCAL, localImages, putImage, readLocal } from "./local";
+import { LOCAL, localImages, putImage, readLocal, tidyLocal } from "./local";
 
 type Scene = { elements: readonly any[]; appState: AppState; files: BinaryFiles };
 const VIEW_KEYS = /^(scrollX|scrollY|zoom|viewBackgroundColor|gridModeEnabled|currentItem.*)$/;
@@ -14,6 +14,7 @@ const VIEW_KEYS = /^(scrollX|scrollY|zoom|viewBackgroundColor|gridModeEnabled|cu
 const load = async () => {
   const elements = readLocal();
   const files = await localImages(elements).catch(() => []);
+  tidyLocal(elements).catch(() => {});
   return { elements, appState: JSON.parse(localStorage.localView ?? "{}"), files: Object.fromEntries(files.map((f) => [f.id, f])) };
 };
 
@@ -38,6 +39,9 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
     const { elements, appState, files } = latest.current;
     latest.current = null;
     const live = elements.filter((e) => !e.isDeleted);
+    // Another tab may tidy up an image deleted here, so one that comes back by undo is stored again
+    const used = new Set(live.map((e) => e.fileId));
+    for (const id of stored.current) if (!used.has(id)) stored.current.delete(id);
     for (const { fileId: id } of live) {
       if (!id || !files[id] || stored.current.has(id)) continue;
       stored.current.add(id);

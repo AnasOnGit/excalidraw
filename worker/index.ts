@@ -6,6 +6,7 @@ const rooms = () => (exports as any).Room as DurableObjectNamespace<Room>;
 const now = () => Date.now();
 const DAY = 86_400_000;
 const AUTOSAVE = 30_000; // how often a board being edited is written to storage; the free plan allows 100k writes a day
+const KEEP_REMOVED = DAY; // how long an image stays stored after its last copy is deleted from the drawing, so undo still works
 const MAX_IMAGE = 8_000_000; // data URL characters; Excalidraw itself caps images at 4 MB
 const MAX_LIBRARY = 1_900_000; // bytes; ponytail: one D1 row per user (2 MB limit), split per item if people hit it
 
@@ -333,7 +334,7 @@ async function route(req: Request): Promise<Response> {
 }
 
 // ---------- one Durable Object per board: holds the scene, relays edits and cursors ----------
-type El = { id: string; version: number; versionNonce: number };
+type El = { id: string; version: number; versionNonce: number; isDeleted?: boolean; fileId?: string | null };
 type Conn = { id: string; view: boolean; expires: number; share: string; ended?: boolean };
 
 const isEl = (e: any): e is El =>
@@ -343,12 +344,15 @@ export class Room extends DurableObject {
   els = new Map<string, El>();
   boot = crypto.randomUUID(); // changes when the room restarts and loses its unsaved edits; connections survive that
   unsaved = new Set<string>(); // element ids changed since the last save
+  removed = new Map<string, number>(); // image id -> when it left the drawing, or 0 once its file is deleted
   timer?: ReturnType<typeof setTimeout>; // a pending timer also keeps the room in memory until it has saved
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       for (const el of (await ctx.storage.list<El>({ prefix: "e:" })).values()) this.els.set(el.id, el);
+      this.removed = (await ctx.storage.get<Map<string, number>>("removed")) ?? this.removed;
+      await this.trackImages(); // boards from before this existed
     });
   }
 
@@ -409,6 +413,7 @@ export class Room extends DurableObject {
     try {
       for (let i = 0; i < ids.length; i += 128) // storage.put takes max 128 keys per call
         await this.ctx.storage.put(Object.fromEntries(ids.slice(i, i + 128).map((id) => ["e:" + id, this.els.get(id)])));
+      await this.trackImages();
       if (!this.unsaved.size) this.broadcast(null, { type: "saved", boot: this.boot });
     } catch (e) {
       console.error("save failed", e);
@@ -422,8 +427,37 @@ export class Room extends DurableObject {
     return JSON.stringify([...this.els.values()].filter((e: any) => !e.isDeleted));
   }
 
+  // Note which images are no longer in the drawing, and wake up when the first of them has been gone long enough
+  async trackImages() {
+    const used = new Set<string>(), unused = new Set<string>();
+    for (const e of this.els.values()) if (typeof e.fileId === "string") (e.isDeleted ? unused : used).add(e.fileId);
+    let changed = false;
+    for (const id of used) if (this.removed.delete(id)) changed = true;
+    for (const id of unused) if (!used.has(id) && !this.removed.has(id)) { this.removed.set(id, now()); changed = true; }
+    if (!changed) return;
+    await this.ctx.storage.put("removed", this.removed);
+    await this.scheduleCleanup();
+  }
+
+  async scheduleCleanup() {
+    const waiting = [...this.removed.values()].filter(Boolean);
+    if (waiting.length) await this.ctx.storage.setAlarm(Math.min(...waiting) + KEEP_REMOVED);
+  }
+
+  async alarm() {
+    await this.trackImages(); // an undo that isn't saved yet counts too
+    for (const [id, at] of this.removed) {
+      if (!at || at + KEEP_REMOVED > now()) continue;
+      this.removed.set(id, 0); // from here on, an upload of this image starts a new wait
+      await this.ctx.storage.delete([...(await this.ctx.storage.list({ prefix: `f:${id}:` })).keys()]);
+    }
+    await this.ctx.storage.put("removed", this.removed);
+    await this.scheduleCleanup();
+  }
+
   // Images never change once stored. Split up because a stored value can be 2 MB at most.
   async putFile(id: string, dataURL: string) {
+    if (this.removed.delete(id)) await this.trackImages(); // coming back by undo: restart the wait until the drawing says so
     if (await this.ctx.storage.get(`f:${id}:0`)) return;
     const chunks: Record<string, string> = {};
     for (let i = 0; i * 1_000_000 < dataURL.length; i++) chunks[`f:${id}:${i}`] = dataURL.slice(i * 1_000_000, (i + 1) * 1_000_000);
@@ -459,7 +493,9 @@ export class Room extends DurableObject {
     clearTimeout(this.timer);
     this.timer = undefined;
     this.unsaved.clear();
+    await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    this.removed.clear();
     this.els.clear();
     for (const s of this.ctx.getWebSockets()) this.end(s, 4004, "This board was deleted.");
   }

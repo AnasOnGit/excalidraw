@@ -31,6 +31,12 @@ export const localImages = async (elements: any[]) => {
   const ids = new Set(elements.filter((e) => e.type === "image" && e.fileId).map((e) => e.fileId));
   return (await Promise.all([...ids].map((id) => getImage("local:" + id)))).filter((f) => !!f);
 };
+// Deletes images no longer in the drawing. Run it when the drawing is opened: there is nothing to undo yet.
+export const tidyLocal = async (elements: any[]) => {
+  const used = new Set(elements.map((e) => "local:" + e.fileId));
+  for (const key of await store("readonly", (s) => s.getAllKeys()))
+    if (String(key).startsWith("local:") && !used.has(String(key))) await dropImage(String(key));
+};
 export const localAsFile = async () => {
   const elements = readLocal();
   const files = Object.fromEntries((await localImages(elements)).map((f) => [f.id, f]));
