@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { Board } from "./Board";
 import { Home, Scribble } from "./Home";
 import { LocalBoard } from "./LocalBoard";
+import { Workspace } from "./Sidebar";
+import { Trash } from "./Trash";
 import { api, type Me } from "./api";
 import { sendDrafts, startOffline } from "./offline";
 import "./app.css";
@@ -41,9 +43,10 @@ function App() {
   if (me === undefined) return null;
   if (hash.share) return <Shared key={hash.share} token={hash.share} accountName={me?.name} />;
   // New visitors start drawing right away; signing in is one click from there
-  if (hash.local !== undefined || (!me && !hash.board && hash.login === undefined)) return <LocalBoard signedIn={!!me} />;
+  if (hash.local !== undefined || (!me && !hash.board && hash.login === undefined)) return me ? <Workspace><LocalBoard signedIn /></Workspace> : <LocalBoard signedIn={false} />;
   if (!me) return <Auth onDone={setMe} />;
-  if (hash.board) return <Board key={hash.board} boardId={hash.board} username={me.name} />;
+  if (hash.board) return <Workspace current={hash.board}><Board key={hash.board} boardId={hash.board} username={me.name} /></Workspace>;
+  if (hash.trash !== undefined) return <Trash />;
   return <Home me={me} onMe={setMe} folder={hash.folder ?? ""} />;
 }
 

@@ -5,7 +5,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { PATHS } from "./Icon";
 
 // The editor's right-click menu has no icons. Each item carries its action's name, so a stylesheet can add them.
-const FRAME = "M6 3v14M14 3v14M3 6h14M3 14h14", T = "M5 6V4.5h10V6M10 4.5v11M8 15.5h4", LOCK = "M5.5 9h9a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z", BRUSH = "M4 4h10v4H4zM14 6h2.5v4.5H10V13M8.75 13h2.5v4h-2.5z", LINK = "M8.5 11.5a3 3 0 0 0 4.25 0l3-3A3 3 0 0 0 11.5 4.25l-.75.75M11.5 8.5a3 3 0 0 0-4.25 0l-3 3a3 3 0 0 0 4.25 4.25l.75-.75";
+const FRAME = "M6 3v14M14 3v14M3 6h14M3 14h14", T = "M5 6V4.5h10V6M10 4.5v11M8 15.5h4", LOCK = "M5.5 9h9a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z", BRUSH = "M4 4h10v4H4zM14 6h2.5v4.5H10V13M8.75 13h2.5v4h-2.5z", LINK = PATHS.link;
 const ICONS: Record<string, string> = {
   cut: "M6 12a2.25 2.25 0 1 0 0 4.5A2.25 2.25 0 0 0 6 12zM14 12a2.25 2.25 0 1 0 0 4.5 2.25 2.25 0 0 0 0-4.5zM7.25 12.5L14 3.5M12.75 12.5L6 3.5",
   copy: PATHS.copy,
