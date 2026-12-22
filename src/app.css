@@ -379,6 +379,27 @@ kbd { font: 400 13px/1 var(--font); color: var(--ink-soft); padding: 4px 6px; ba
 .panel-list li .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .panel-list .none { display: grid; justify-items: start; gap: 12px; padding: 16px; }
 .panel-list .none button { gap: 8px; }
+/* Layers look like the editor's own settings panel, with its colors */
+.comments .layers { --panel: #232329; --raised: #31303b; --picked: #403e6a; --text: #e3e3e8; width: 240px; color: var(--text); background: var(--panel); border: 0; border-radius: 8px; box-shadow: 0 0 1px rgb(0 0 0 / .17), 0 0 3px rgb(0 0 0 / .08), 0 7px 14px rgb(0 0 0 / .05); }
+:root[data-theme="light"] .comments .layers { --panel: #fff; --raised: #f1f0ff; --picked: #e0dfff; --text: #1b1b1f; }
+.comments .layers header { padding: 8px 8px 0 12px; border: 0; }
+.comments .layers header h2 { font-size: 13px; font-weight: 400; }
+.comments .layers header .icon { width: 28px; min-height: 28px; color: var(--text); }
+.layers .tree { padding: 4px 8px 8px; overflow: auto; }
+.layers .tree ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 2px 0 0 14px; overflow: visible; }
+.layers .tree > ul { padding-left: 0; }
+.comments .layers .layer { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.comments .layers .tree button { display: flex; align-items: center; justify-content: center; min-height: 30px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 13px; }
+.comments .layers .tree :is(.pick, .root) { flex: 1; gap: 8px; width: 100%; min-width: 0; padding: 0 8px; justify-content: flex-start; text-align: start; }
+.layers .tree button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layers .tree .glyph { flex: none; width: 16px; height: 16px; }
+.comments .layers .tree .fold { flex: none; width: 18px; padding: 0; }
+.layers .fold[aria-expanded="false"] .glyph { rotate: -90deg; }
+.comments .layers .tree .count { flex: none; gap: 4px; width: auto; padding: 0 8px; background: var(--raised); font-size: 12px; }
+.comments .layers :is(.tree button, header .icon):hover { background: var(--raised); }
+.comments .layers .tree :is(.pick[aria-current], .count:hover) { background: var(--picked); }
+.layers :is(.layer.here > .pick, .root.here) { font-weight: 700; }
+.layers .hint { padding: 6px 8px; font-size: 13px; color: inherit; }
 .comments .error { margin: 8px 16px; font-size: 15px; }
 .comments form { padding: 8px 12px 12px; }
 .compose { display: flex; align-items: flex-end; gap: 4px; padding: 4px; background: var(--field); border: 1px solid var(--field-line); border-radius: 10px; }
@@ -422,16 +443,19 @@ kbd { font: 400 13px/1 var(--font); color: var(--ink-soft); padding: 4px 6px; ba
 .levels .inside { position: absolute; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
 .levels .inside i { position: absolute; inset: 0; }
 .levels .inside img { position: relative; max-width: none; }
+.levels .around { position: absolute; inset: 0; opacity: .5; }
+.levels .around img { display: block; max-width: none; }
 .open-inside { position: absolute; width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); color: var(--ink); pointer-events: auto; }
 .open-inside svg { width: 18px; height: 18px; }
 .open-inside:hover { border-color: var(--ink); }
 .levels.ghost { animation: fade-out .25s ease-out forwards; }
 .levels.ghost canvas { position: absolute; inset: 0; }
 @keyframes fade-out { to { opacity: 0; } }
-.level-path { position: absolute; z-index: 3; top: 104px; left: 50%; translate: -50%; display: flex; align-items: center; gap: 4px; max-width: min(560px, calc(100% - 32px)); padding: 4px 12px 4px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--sheet); color: var(--ink); font-size: 15px; }
+.level-path { position: absolute; z-index: 3; top: 104px; left: 50%; translate: -50%; display: flex; align-items: center; gap: 4px; max-width: min(560px, calc(100% - 32px)); padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--sheet); color: var(--ink); font-size: 15px; }
 .level-path button { min-height: 32px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--ink-soft); font: inherit; }
 .level-path button:hover { color: var(--ink); background: var(--line); }
-.level-path .icon { display: grid; place-items: center; width: 32px; }
+.level-path .icon[aria-pressed="true"] { background: var(--highlight); color: var(--on-highlight); }
+.level-path .icon { flex: none; display: grid; place-items: center; width: 32px; }
 .level-path svg { width: 20px; height: 20px; }
 .level-path ol { display: flex; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .level-path li { display: flex; align-items: center; min-width: 0; }

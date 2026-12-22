@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { CaptureUpdateAction, exportToSvg, getCommonBounds, newElementWith, reconcileElements, restoreElements, serializeAsJSON } from "@excalidraw/excalidraw";
+import { CaptureUpdateAction, exportToBlob, exportToSvg, getCommonBounds, newElementWith, reconcileElements, restoreElements, serializeAsJSON } from "@excalidraw/excalidraw";
 import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useViewport } from "./Comments";
 import { Icon } from "./Icon";
-import { canHold, copyTree, fit, goIn, goOut, inOrder, insideOf, leftovers, levelOf, pack, putIn, reach } from "./level";
+import { canHold, copyTree, fit, goIn, goOut, inOrder, insideOf, leftovers, levelOf, nameOf, pack, putIn, reach, unpack } from "./level";
 
 // Drawings inside blocks. The editor only ever has one drawing, the one you are in; the rest wait here.
 // Built on the engine's public API alone, so it can be updated without touching this.
@@ -19,7 +19,9 @@ export class Levels {
   level = ""; // the drawing on screen
   rest = new Map<string, El>(); // elements of all the others
   moved = () => {}; // called after going in or out
+  locked = localStorage.getItem("lockInside") === "1"; // stay in the block however far you zoom out or move
   private groups?: Map<string, El[]>;
+  lock = (on: boolean) => { this.locked = on; localStorage.setItem("lockInside", on ? "1" : ""); this.moved(); };
 
   /** Every element of the board, each marked with the drawing it is in */
   all = (): El[] => [...this.rest.values(), ...(this.api?.getSceneElementsIncludingDeleted() ?? []).map((e) => putIn(e, this.level))];
@@ -49,6 +51,17 @@ export class Levels {
     const inside = insideOf(block);
     return (inside && this.groups.get(inside)) || [];
   };
+  /** What is around the block we are in, as far as can be seen before leaving it */
+  around = (): { block: El; elements: El[] } | undefined => {
+    const block = this.level && !this.locked && this.owner(this.level);
+    if (!block || block.isDeleted) return;
+    this.contents(block); // groups them
+    const s = this.api!.getAppState(), { full } = this.fit(block, []), w = 2 * full * s.width, h = 2 * full * s.height;
+    return { block, elements: (this.groups!.get(levelOf(block)) ?? []).filter((e) => {
+      const [l, t, r, b] = boundsOf([e]);
+      return e.containerId !== block.id && r > block.x - w && l < block.x + block.width + w && b > block.y - h && t < block.y + block.height + h;
+    }) };
+  };
   /** Forget details whose block was deleted a while ago */
   tidy = () => this.add(leftovers(this.all()).filter((e) => this.rest.has(e.id)).map((e) => newElementWith(e, { isDeleted: true })));
 
@@ -67,23 +80,30 @@ export class Levels {
       taken.add(insideOf(e));
     }
   };
-  /** Files keep details within their block: take them out after one was opened */
+  /** Files show what is inside blocks beside the board: put it back after one was opened */
   unpack = () => {
-    const scene = this.api!.getSceneElementsIncludingDeleted();
-    if (!scene.some((e) => e.customData?.contents)) return;
-    this.api!.updateScene({ captureUpdate: NEVER, elements: scene.map((e) => {
+    const scene = this.api!.getSceneElementsIncludingDeleted() as El[];
+    const old = scene.some((e) => e.customData?.contents); // files from before 23 December 2026 kept it within the block
+    const file = unpack(scene);
+    if (!file && !old) return;
+    this.api!.updateScene({ captureUpdate: NEVER, elements: (file?.top ?? scene).map((e) => {
       const { contents, inside, ...rest } = e.customData ?? {};
-      if (!Array.isArray(contents) || !inside) return e;
-      const copy = copyTree(restoreElements(contents as any, null) as El[], inside);
+      const found = Array.isArray(contents) ? (restoreElements(contents as any, null) as El[]) : inside && file ? reach(file.rest, inside) : [];
+      if (!inside || !found.length) return file ? newElementWith(e, { customData: e.customData }, true) : e;
+      const copy = copyTree(found, inside);
       this.add(copy.elements);
-      return newElementWith(e as El, { customData: { ...rest, inside: copy.level } });
+      return newElementWith(e, { customData: { ...rest, inside: copy.level } });
     }) });
+    if (file) this.api!.scrollToContent(undefined, { fitToContent: true });
+  };
+  /** One picture with everything in it */
+  picture = async (name?: string) => {
+    const { viewBackgroundColor, theme } = this.api!.getAppState();
+    download(await exportToBlob({ elements: flat(this.all()) as any, files: this.api!.getFiles(), exportPadding: 40, mimeType: "image/png", getDimensions: (width: number, height: number) => { const scale = Math.min(2, 8000 / Math.max(width, height)); return { width: width * scale, height: height * scale, scale }; },
+      appState: { exportBackground: true, viewBackgroundColor, exportWithDarkMode: theme === "dark" } }), `${name || this.api!.getName()}.png`);
   };
   save = (name?: string) => {
-    const url = URL.createObjectURL(new Blob([boardFile(this.all(), this.api!.getAppState(), this.api!.getFiles())], { type: "application/vnd.excalidraw+json" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: `${name || this.api!.getName()}.excalidraw` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    download(new Blob([boardFile(this.all(), this.api!.getAppState(), this.api!.getFiles())], { type: "application/vnd.excalidraw+json" }), `${name || this.api!.getName()}.excalidraw`);
   };
 
   owner = (level: string) => { const all = this.all().filter((e) => insideOf(e) === level); return all.find((e) => !e.isDeleted) ?? all[0]; };
@@ -93,8 +113,7 @@ export class Levels {
     for (let at = level; at && !steps.some((s) => s.level === at);) {
       const block = this.owner(at);
       if (!block) break;
-      const label = all.find((e) => e.type === "text" && e.containerId === block.id && !e.isDeleted);
-      steps.unshift({ level: at, block, name: (label?.originalText ?? label?.text ?? "").replace(/\s+/g, " ").trim() || "Block" });
+      steps.unshift({ level: at, block, name: nameOf(block, all) });
       at = levelOf(block);
     }
     return steps;
@@ -123,8 +142,8 @@ export class Levels {
     this.moved();
   };
   enter = (block: El, from?: View) => {
-    const f = this.fit(block, this.contents(block));
-    this.go(insideOf(block)!, goIn(f, from ?? { x: f.cx, y: f.cy, zoom: 1 / f.full }));
+    const contents = this.contents(block), f = this.fit(block, contents);
+    this.go(insideOf(block)!, goIn(f, from ?? { x: f.cx, y: f.cy, zoom: (contents.length ? 0.8 : 1) / f.full })); // with a bit of what is around it
   };
   /** Back to the drawing around this one, at the same spot when zooming, else with its block in the middle */
   leave = (from?: View) => {
@@ -155,17 +174,18 @@ export class Levels {
     this.enter(block);
   };
 
-  /** After zooming in (or out) by hand: go into the block that fills the screen, or out of the one that no longer does */
-  check = (zoomedIn: boolean) => {
+  /** After zooming in (1), out (-1) or moving (0) by hand: go into the block that fills the screen, or out of the one that no longer does */
+  check = (zoomed: number) => {
     const s: any = this.api!.getAppState(), v = this.view();
     if (s.newElement || s.multiElement || s.editingTextElement || s.selectionElement || s.resizingElement || s.selectedElementsAreBeingDragged || s.croppingElementId) return;
-    if (!zoomedIn) {
-      const block = this.level && this.owner(this.level);
-      if (!block) return;
-      const f = this.fit(block, this.api!.getSceneElements() as El[]);
-      if ((v.zoom / f.scale) * f.full < 0.75 || v.zoom <= 0.1) this.leave(v);
-      return;
+    if (this.level && this.locked) return;
+    const around = this.level && this.owner(this.level);
+    if (around && zoomed <= 0) {
+      const f = this.fit(around, this.api!.getSceneElements() as El[]);
+      const gone = Math.abs(v.x - f.mx) > f.w / f.scale / 2 + s.width / v.zoom / 2 || Math.abs(v.y - f.my) > f.h / f.scale / 2 + s.height / v.zoom / 2; // off the screen
+      if (gone || (zoomed && ((v.zoom / f.scale) * f.full < 0.5 || v.zoom <= 0.1))) return this.leave(v);
     }
+    if (zoomed < 0) return;
     for (const block of [...(this.api!.getSceneElements() as El[])].reverse()) {
       const contents = canHold(block) ? this.contents(block) : [];
       if (!contents.length) continue;
@@ -192,8 +212,15 @@ export class Levels {
   };
 }
 
+const download = (blob: Blob, name: string) => {
+  const url = URL.createObjectURL(blob);
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+};
+const flat = (all: El[]) => restoreElements(pack(all, boundsOf as any) as any, null);
+
 export const boardFile = (all: El[], appState: any, files: BinaryFiles) => {
-  const file = JSON.parse(serializeAsJSON(pack(all), appState, {}, "local"));
+  const file = JSON.parse(serializeAsJSON(flat(all), appState, {}, "local"));
   const used = new Set(reach(all).map((e) => e.fileId));
   return JSON.stringify({ ...file, files: Object.fromEntries(Object.entries(files).filter(([id]) => used.has(id))) }, null, 2);
 };
@@ -208,18 +235,23 @@ export function useLevels(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObje
     if (!xapi || !el) return;
     // Only zooming by hand goes in or out, not the editor moving to a search result. A pinch counts once the fingers are
     // off: the engine measures it from where it started, which is another drawing by then.
-    let byHand = 0, pinching = false, last = xapi.getAppState().zoom.value, direction = 0;
+    let wheeled = 0, pressed = false, panned = false, byHand = 0, pinching = false, last = xapi.getAppState().zoom.value, direction = 0;
     const fingers = new Set<number>();
-    const settle = () => { if (direction && !pinching && fingers.size < 2 && Date.now() - byHand < 400) { const d = direction; direction = 0; levels.check(d > 0); last = xapi.getAppState().zoom.value; } };
-    const hand = (e: Event) => { if (!(e instanceof KeyboardEvent) || /^[-+=_]$/.test(e.key)) byHand = Date.now(); };
-    const down = (e: PointerEvent) => { if (e.pointerType === "touch") fingers.add(e.pointerId); };
-    const up = (e: PointerEvent) => { const two = fingers.size > 1; fingers.delete(e.pointerId); if (two) { byHand = Date.now(); setTimeout(settle); } };
+    const settle = () => { if (direction && !pinching && fingers.size < 2 && Date.now() - byHand < 400) { const d = direction; direction = 0; levels.check(d); last = xapi.getAppState().zoom.value; } };
+    const move = () => { levels.check(0); last = xapi.getAppState().zoom.value; };
+    const hand = (e: Event) => { if (e.type === "wheel") wheeled = Date.now(); if (!(e instanceof KeyboardEvent) || /^[-+=_]$/.test(e.key)) byHand = Date.now(); };
+    const down = (e: PointerEvent) => { pressed = true; panned = false; if (e.pointerType === "touch") fingers.add(e.pointerId); };
+    const up = (e: PointerEvent) => { pressed = false; if (panned) setTimeout(move); panned = false; const two = fingers.size > 1; fingers.delete(e.pointerId); if (two) { byHand = Date.now(); setTimeout(settle); } };
     const pinch = (e: Event) => { pinching = e.type !== "gestureend"; if (!pinching) { byHand = Date.now(); setTimeout(settle); } }; // Safari
     const on: [string, any][] = [["wheel", hand], ["click", hand], ["keydown", hand], ["pointerdown", down], ["pointerup", up], ["pointercancel", up], ["gesturestart", pinch], ["gestureend", pinch]];
     for (const [type, fn] of on) addEventListener(type, fn, { capture: true, passive: true });
     const stop = [
       xapi.onScrollChange((_x, _y, { value }) => {
-        if (value === last) return;
+        if (value === last) { // moved, by wheel or by dragging: not by the editor itself
+          if (pressed) panned = true;
+          else if (Date.now() - wheeled < 400) queueMicrotask(move);
+          return;
+        }
         direction = value - last;
         last = value;
         queueMicrotask(settle);
@@ -237,25 +269,38 @@ type Mark = { id: string; size: string; count: number; selected: boolean };
 export function Inside({ levels, xapi, view, name }: { levels: Levels; xapi: ExcalidrawImperativeAPI; view: boolean; name: string }) {
   const screen = useViewport(xapi);
   const [marks, setMarks] = useState<Mark[]>([]);
-  const [look, setLook] = useState({ theme: "", background: "", files: 0 });
+  const [look, setLook] = useState({ theme: "", background: "", files: 0, around: "" });
   useEffect(() => {
     const read = () => {
       const s = xapi.getAppState(), picked = view ? undefined : levels.selected();
       const next = (xapi.getSceneElements() as El[]).filter(canHold).map((e) => ({ id: e.id, size: [e.x, e.y, e.width, e.height, e.angle].join(), count: levels.contents(e).reduce((n, c) => n + c.version, 0), selected: e === picked })).filter((m) => m.count || m.selected);
       setMarks((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
-      const now = { theme: s.theme, background: s.viewBackgroundColor, files: Object.keys(xapi.getFiles()).length };
+      const now = { theme: s.theme, background: s.viewBackgroundColor, files: Object.keys(xapi.getFiles()).length, around: levels.around()?.elements.map((e) => e.id + e.version).join() ?? "" };
       setLook((old) => (JSON.stringify(old) === JSON.stringify(now) ? old : now));
     };
     read();
     return xapi.onChange(read);
-  }, [xapi, view, levels.level]);
+  }, [xapi, view, levels.level, levels.locked]);
 
   const at = (x: number, y: number) => ({ left: (x + screen.x) * screen.zoom, top: (y + screen.y) * screen.zoom });
   const byId = new Map((xapi.getSceneElements() as El[]).map((e) => [e.id, e]));
   const path = levels.level ? levels.path() : [];
+  const around = look.around ? levels.around() : undefined;
+  let nearby = null;
+  if (around?.elements.length && screen.width) {
+    const f = levels.fit(around.block, [...byId.values()]), scale = screen.zoom / f.scale, [l, t] = boundsOf(around.elements);
+    const place = (x: number, y: number) => at(f.mx + (x - f.cx) / f.scale, f.my + (y - f.cy) / f.scale);
+    const hole = place(f.cx - f.w / 2, f.cy - f.h / 2), w = f.w * scale, h = f.h * scale;
+    nearby = (
+      <div className="around" style={{ clipPath: `path(evenodd, "M0 0H${screen.width}V${screen.height}H0ZM${hole.left} ${hole.top}h${w}v${h}h${-w}Z")` }}>
+        <div style={{ position: "absolute", ...place(l, t) }}><Contents key={levels.level + look.around + look.theme + look.files} elements={around.elements} files={xapi.getFiles()} dark={look.theme === "dark"} scale={scale} /></div>
+      </div>
+    );
+  }
   return (
     <>
       <div className="levels" dir="ltr">
+        {nearby}
         {marks.map((m) => {
           const block = byId.get(m.id);
           if (!block || !screen.width) return null;
@@ -287,6 +332,7 @@ export function Inside({ levels, xapi, view, name }: { levels: Levels; xapi: Exc
             <li><button onClick={() => levels.leaveTo("")}>{name}</button></li>
             {path.map((s, i) => <li key={s.level}>{i < path.length - 1 ? <button onClick={() => levels.leaveTo(s.level)}>{s.name}</button> : <span aria-current="location">{s.name}</span>}</li>)}
           </ol>
+          <button className="icon" aria-pressed={levels.locked} title={levels.locked ? "Zoom stays in this block. Click to unlock" : "Lock zoom to this block"} aria-label="Lock zoom to this block" onClick={() => levels.lock(!levels.locked)}><Icon name={levels.locked ? "lock" : "unlock"} /></button>
         </nav>
       )}
     </>
@@ -299,7 +345,7 @@ function Contents({ elements, files, dark, scale }: { elements: El[]; files: Bin
   const box = useRef(boundsOf(elements)).current;
   useEffect(() => {
     let gone = false;
-    exportToSvg({ elements, files, exportPadding: 0, appState: { exportBackground: false, exportWithDarkMode: dark } }).then((svg: SVGSVGElement) => {
+    exportToSvg({ elements, files, exportPadding: 0, appState: { exportBackground: false, exportWithDarkMode: dark, frameRendering: { enabled: true, clip: true, outline: true, name: false } } }).then((svg: SVGSVGElement) => {
       if (!gone) setSrc("data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML));
     }, () => {});
     return () => { gone = true; };
