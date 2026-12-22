@@ -1,25 +1,139 @@
-:root { font-family: system-ui, sans-serif; color: #1e1e1e; --accent: #6965db; }
-.page { max-width: 720px; margin: 48px auto; padding: 0 20px; }
-.page.narrow { max-width: 360px; }
-.stack { display: flex; flex-direction: column; gap: 12px; }
-.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-header.row h1 { margin-right: auto; }
-label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
-input, select { font: inherit; padding: 8px 10px; border: 1px solid #ccc; border-radius: 8px; }
-.row input { flex: 1; min-width: 0; }
-button, .button { font: inherit; font-size: 14px; padding: 8px 14px; border: 1px solid #ccc; border-radius: 8px;
-  background: #fff; color: inherit; cursor: pointer; text-decoration: none; }
-button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.link { border: 0; padding: 0; background: none; color: var(--accent); text-decoration: underline; }
-button.link.danger { color: #c92a2a; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.error { color: #c92a2a; margin: 0; }
-.muted { color: #777; font-size: 14px; }
-.boards { list-style: none; padding: 0; margin-top: 24px; }
-.boards li { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid #eee; }
-.boards a { margin-right: auto; color: inherit; font-weight: 500; }
-.overlay { position: fixed; inset: 0; background: #0005; display: grid; place-items: center; z-index: 10; }
-.dialog { background: #fff; padding: 24px; border-radius: 12px; width: min(480px, 90vw); }
-.dialog h2 { margin: 0; }
-.banner { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 5;
-  background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 6px 12px; font-size: 13px; }
+/* Excalidraw's own handwriting, used for board names so they match what's drawn on them */
+@font-face {
+  font-family: "Board Hand"; font-display: swap;
+  src: url("../node_modules/@excalidraw/excalidraw/dist/prod/fonts/Excalifont/Excalifont-Regular-a88b72a24fb54c9f94e3b5fdaa7481c9.woff2") format("woff2");
+}
+
+:root {
+  --wall: #e3eaed; --sheet: #fff; --ink: #17324d; --ink-soft: #526a7d; --line: #b9c8d0;
+  --highlight: #ffe04a; --stop: #b3261e;
+  color-scheme: light; background: var(--sheet); color: var(--ink);
+  font: 400 16px/1.5 Assistant, system-ui, sans-serif;
+}
+
+/* Scoped with :where so none of this reaches the drawing editor's own controls */
+:where(.wall, .welcome, dialog) :where(h1, h2, h3, p, ul) { margin: 0; }
+:where(.wall, .welcome, dialog) h1 { font-size: 32px; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; }
+:where(.wall, .welcome, dialog) h2 { font-size: 22px; line-height: 1.25; }
+:where(.wall, .welcome, dialog) h3 { font-size: 16px; line-height: 1.4; }
+:where(.wall, .welcome, dialog) label:not(.button) { display: grid; gap: 6px; font-weight: 600; }
+:where(.wall, .welcome, dialog) :where(input, select) {
+  font: inherit; font-weight: 400; color: inherit; background: var(--sheet); min-width: 0;
+  padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px;
+}
+:where(.wall, .welcome, dialog, .board-bar) :where(button, .button) {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 42px; padding: 0 16px;
+  font: 600 16px/1 Assistant, system-ui, sans-serif; color: var(--ink); white-space: nowrap; text-decoration: none;
+  background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+}
+:where(.wall, .welcome, dialog, .board-bar) :where(button, .button):hover { border-color: var(--ink); }
+:where(.wall, .welcome, dialog, .board-bar) :where(button):disabled { cursor: default; color: var(--ink-soft); border-color: var(--line); }
+:where(.wall, .welcome, dialog, .board-bar) .primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+:where(.wall, .welcome, dialog, .board-bar) .primary:hover { background: #0d2236; }
+.wall .actions .primary { background: var(--highlight); border-color: var(--highlight); color: var(--ink); }
+.wall .actions .primary:hover { border-color: var(--ink); background: var(--highlight); }
+dialog .destructive { background: var(--stop); border-color: var(--stop); color: #fff; }
+:where(.wall, .welcome, dialog) .link {
+  min-height: 0; padding: 2px 0; border: 0; background: none; font-size: inherit; text-decoration: underline; text-underline-offset: 3px;
+}
+:where(.wall, .welcome, dialog) .link:hover { text-decoration-thickness: 2px; }
+:where(.wall, .welcome, dialog) .danger { color: var(--stop); }
+:where(.wall, .welcome, dialog, .board-bar) :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.hint { color: var(--ink-soft); font-weight: 400; font-size: 15px; }
+.error { color: var(--stop); font-weight: 600; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; border: 0; }
+.button:has(.sr-only:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+/* Home: a wall of sheets */
+.wall { min-height: 100%; box-sizing: border-box; background: var(--wall); padding: 28px clamp(20px, 5vw, 72px) 72px; }
+.wall.dropping { box-shadow: inset 0 0 0 6px var(--highlight); }
+.topbar { display: flex; align-items: center; gap: 16px; }
+.topbar h1 { margin-right: auto; }
+.topbar input { width: min(280px, 40vw); }
+.wall .account { padding: 0 14px 0 6px; gap: 10px; background: none; border-color: transparent; }
+.account-name { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+.avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: #fff; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 24px 0 36px; }
+.actions .hint { margin-left: 6px; }
+.wall .error { margin-bottom: 24px; }
+.sheets { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 40px 32px; }
+.sheets a { display: block; color: inherit; text-decoration: none; border-radius: 2px; }
+.sheet { display: block; aspect-ratio: 4 / 3; background: var(--sheet); border-radius: 2px; box-shadow: 0 1px 0 #a9bac4, 0 10px 16px -12px #17324d59; overflow: hidden; }
+.sheet img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.sheet-name { display: inline; font: 400 21px/1.35 "Board Hand", Assistant, sans-serif; overflow-wrap: anywhere;
+  background: linear-gradient(var(--highlight), var(--highlight)) no-repeat 0 85% / 0 45%; transition: background-size .18s ease-out; }
+.sheets .sheet { margin-bottom: 14px; }
+.sheets a:hover .sheet-name, .sheets a:focus-visible .sheet-name { background-size: 100% 45%; }
+.sheet-meta { display: flex; gap: 14px; align-items: baseline; margin-top: 4px; font-size: 15px; color: var(--ink-soft); }
+.sheet-meta span { margin-right: auto; }
+.sheet-meta .link { color: var(--ink-soft); text-decoration: none; }
+.sheet-meta .link:hover, .sheet-meta .link:focus-visible { color: var(--ink); text-decoration: underline; }
+.sheet-meta .danger:hover, .sheet-meta .danger:focus-visible { color: var(--stop); }
+.local-note { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; background: var(--sheet); border-radius: 2px; padding: 12px 16px; margin-bottom: 32px; }
+.local-note p { margin-right: auto; }
+.empty { display: grid; justify-items: start; gap: 20px; }
+.empty p { max-width: 44ch; font-size: 18px; }
+.empty .scribble { width: min(420px, 100%); background: var(--sheet); border-radius: 2px; }
+
+/* Sign in, join a board */
+.welcome { min-height: 100%; display: grid; grid-template-columns: minmax(340px, 5fr) 7fr; }
+.welcome section { align-self: center; justify-self: center; box-sizing: border-box; width: min(400px, 100%); padding: 40px 28px; display: grid; gap: 24px; justify-items: start; }
+.welcome form { display: grid; gap: 18px; width: 100%; }
+.welcome form .primary { margin-top: 4px; }
+.no-account { display: grid; gap: 8px; width: 100%; padding-top: 24px; border-top: 1px solid var(--line); }
+.welcome aside { background: var(--wall); display: grid; place-items: center; padding: 40px; }
+.welcome aside .scribble { width: min(640px, 100%); }
+.scribble .strokes path { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: draw .7s ease-out backwards; }
+.scribble .strokes path:nth-child(2) { animation-delay: .35s; }
+.scribble .strokes path:nth-child(3) { animation-delay: .6s; }
+.scribble .strokes path:nth-child(4) { animation-delay: .8s; }
+.scribble .strokes path:nth-child(5) { animation-delay: 1s; }
+.scribble .strokes path:nth-child(6) { animation-delay: 1.3s; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.cursor text { font: 400 17px "Board Hand", sans-serif; fill: var(--ink); }
+.cursor path { stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.cursor.one path { fill: var(--highlight); }
+.cursor.two path { fill: #ff8f6b; }
+
+/* Dialogs */
+dialog { width: min(480px, calc(100vw - 32px)); box-sizing: border-box; max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 10px; color: var(--ink); background: var(--sheet); box-shadow: 0 24px 60px -20px #17324d99; font: 400 16px/1.5 Assistant, system-ui, sans-serif; }
+dialog::backdrop { background: #17324d73; }
+.dialog-body { display: grid; gap: 20px; padding: 24px; }
+.dialog-body > header { display: flex; justify-content: space-between; align-items: center; }
+.dialog-body form, .dialog-body section { display: grid; gap: 12px; min-width: 0; }
+.dialog-body section > .hint { margin-top: -10px; }
+.dialog-body footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.dialog-body footer > :first-child:not(:last-child) { margin-right: auto; }
+dialog .icon { width: 36px; min-height: 36px; padding: 0; border-color: transparent; }
+dialog .icon svg { width: 16px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+dialog .row { display: flex; flex-wrap: wrap; gap: 8px; }
+dialog .row input { flex: 1; }
+.links { list-style: none; padding: 0; max-height: 200px; overflow-y: auto; }
+.links li { display: flex; gap: 12px; align-items: center; padding: 6px 4px 6px 0; }
+.links li > span { margin-right: auto; }
+.links li button:not(.link) { min-height: 34px; padding: 0 12px; }
+
+/* On the board */
+.board-bar { display: flex; gap: 8px; }
+.board-bar button, .board-bar .button { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.board-bar a.button { color: var(--ink); }
+/* Phones: the toolbar fills the top row, so the bar sits under it */
+.excalidraw--mobile .board-bar { position: fixed; top: 72px; left: 16px; }
+.board-bar .save { min-width: 72px; }
+.board-bar .save.unsaved { background: var(--highlight); border-color: var(--highlight); }
+.board-bar .save.failed { border-color: var(--stop); color: var(--stop); }
+.banner { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 3; max-width: 46vw; text-align: center;
+  background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; font-size: 14px; }
+
+@media (max-width: 760px) {
+  .welcome { grid-template-columns: 1fr; }
+  .welcome aside { display: none; }
+  .topbar { flex-wrap: wrap; }
+  .topbar input { order: 3; width: 100%; box-sizing: border-box; }
+  .account-name, .actions .hint { display: none; }
+  .banner { bottom: 76px; max-width: 86vw; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scribble .strokes path { animation: none; }
+  .sheet-name { transition: none; }
+}

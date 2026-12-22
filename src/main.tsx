@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Board } from "./Board";
-import { api, setPendingFile } from "./api";
+import { Home, Scribble } from "./Home";
+import { LocalBoard } from "./LocalBoard";
+import { api, type Me } from "./api";
 import "./app.css";
 
 const route = (): Record<string, string> => {
   const params = new URLSearchParams(location.hash.slice(1));
   // Coming back from Excalidraw's public library site: reopen the last board, which then installs the library
-  if (params.has("addLibrary") && !params.has("board") && !params.has("share") && localStorage.lastBoard) {
+  if (params.has("addLibrary") && !params.has("board") && !params.has("share") && !params.has("local") && localStorage.lastBoard) {
     const [key, value] = localStorage.lastBoard.split("=");
     params.set(key, value);
     history.replaceState({}, "", "#" + params);
@@ -17,7 +19,7 @@ const route = (): Record<string, string> => {
 
 function App() {
   const [hash, setHash] = useState(route);
-  const [me, setMe] = useState<{ email: string } | null | undefined>(undefined);
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
   useEffect(() => {
     const on = () => setHash(route());
     addEventListener("hashchange", on);
@@ -26,10 +28,11 @@ function App() {
   useEffect(() => { api("/api/me").then(setMe, () => setMe(null)); }, []);
 
   if (me === undefined) return null;
-  if (hash.share) return <Shared key={hash.share} token={hash.share} accountName={me?.email.split("@")[0]} />;
+  if (hash.share) return <Shared key={hash.share} token={hash.share} accountName={me?.name} />;
+  if (hash.local !== undefined) return <LocalBoard signedIn={!!me} />;
   if (!me) return <Auth onDone={setMe} />;
-  if (hash.board) return <Board key={hash.board} boardId={hash.board} username={me.email.split("@")[0]} />;
-  return <Boards email={me.email} onLogout={() => location.reload()} />;
+  if (hash.board) return <Board key={hash.board} boardId={hash.board} username={me.name} />;
+  return <Home me={me} onMe={setMe} />;
 }
 
 // Someone opening a share link. If it allows editing, they only need to give a name.
@@ -39,100 +42,60 @@ function Shared({ token, accountName }: { token: string; accountName?: string })
   const [name, setName] = useState(accountName ?? "");
   useEffect(() => { api(`/api/share/${token}`).then(setShare, (e) => setError(e.message)); }, []);
 
-  if (error) return <main className="page narrow"><h1>{error}</h1></main>;
+  if (error) return <Welcome><h1>{error}</h1><p className="hint">Ask the person who sent it for a new link.</p></Welcome>;
   if (!share) return null;
   if (!share.edit || name) return <Board shareToken={token} view={!share.edit} username={name} />;
   return (
-    <main className="page narrow">
+    <Welcome>
       <h1>Join “{share.name}”</h1>
-      <form className="stack" onSubmit={(e) => {
+      <form onSubmit={(e) => {
         e.preventDefault();
         const n = String(new FormData(e.currentTarget).get("name")).trim();
         if (n) setName(localStorage.guestName = n);
       }}>
         <label>Your name<input name="name" required maxLength={40} autoFocus autoComplete="nickname" defaultValue={localStorage.guestName} /></label>
-        <button className="primary">Join</button>
+        <button className="primary">Join board</button>
       </form>
-      <p className="muted">Others on the board will see this name. No account needed.</p>
-    </main>
+      <p className="hint">Others on the board will see this name. You don't need an account.</p>
+    </Welcome>
   );
 }
 
-function Auth({ onDone }: { onDone: (me: { email: string }) => void }) {
+function Welcome({ children }: { children: ReactNode }) {
+  return <main className="welcome"><section>{children}</section><aside><Scribble /></aside></main>;
+}
+
+function Auth({ onDone }: { onDone: (me: Me) => void }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const signup = mode === "signup";
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    try { onDone(await api(`/api/${mode}`, { email: f.get("email"), password: f.get("password") })); }
-    catch (x: any) { setError(x.message); }
+    setBusy(true);
+    try { onDone(await api(`/api/${mode}`, Object.fromEntries(new FormData(e.currentTarget)))); }
+    catch (x: any) { setError(x.message); setBusy(false); }
   };
   return (
-    <main className="page narrow">
-      <h1>{mode === "login" ? "Sign in" : "Create account"}</h1>
-      <form onSubmit={submit} className="stack">
+    <Welcome>
+      <h1>{signup ? "Create your account" : "Sign in to your boards"}</h1>
+      <form onSubmit={submit}>
+        {signup && <label>Your name<input name="name" required maxLength={40} autoComplete="name" /></label>}
         <label>Email<input name="email" type="email" required autoComplete="email" /></label>
-        <label>Password<input name="password" type="password" required minLength={8}
-          autoComplete={mode === "login" ? "current-password" : "new-password"} /></label>
+        <label>Password<input name="password" type="password" required minLength={8} autoComplete={signup ? "new-password" : "current-password"} />
+          {signup && <small className="hint">At least 8 characters</small>}</label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary">{mode === "login" ? "Sign in" : "Sign up"}</button>
+        <button className="primary" disabled={busy}>{signup ? "Create account" : "Sign in"}</button>
       </form>
-      <p>
-        {mode === "login" ? "No account? " : "Have an account? "}
-        <button className="link" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(""); }}>
-          {mode === "login" ? "Sign up" : "Sign in"}
-        </button>
+      <p className="hint">
+        {signup ? "Already have an account? " : "New here? "}
+        <button className="link" onClick={() => { setMode(signup ? "login" : "signup"); setError(""); }}>{signup ? "Sign in" : "Create an account"}</button>
       </p>
-    </main>
-  );
-}
-
-function Boards({ email, onLogout }: { email: string; onLogout: () => void }) {
-  const [boards, setBoards] = useState<{ id: string; name: string; created: number }[]>([]);
-  const [error, setError] = useState("");
-  const load = () => api("/api/boards").then(setBoards, (e) => setError(e.message));
-  useEffect(() => { load(); }, []);
-
-  const create = async (name: string, file?: File) => {
-    try {
-      const b = await api("/api/boards", { name });
-      setPendingFile(file ?? null);
-      location.hash = "board=" + b.id;
-    } catch (e: any) { setError(e.message); }
-  };
-  const remove = async (id: string, name: string) => {
-    if (!confirm(`Delete "${name}"? This can't be undone.`)) return;
-    await api(`/api/boards/${id}`, undefined, "DELETE").catch((e) => setError(e.message));
-    load();
-  };
-
-  return (
-    <main className="page">
-      <header className="row">
-        <h1>Boards</h1>
-        <span className="muted">{email}</span>
-        <button onClick={() => api("/api/logout", {}).then(onLogout)}>Sign out</button>
-      </header>
-      <div className="row">
-        <button className="primary" onClick={() => create(prompt("Board name", "Untitled") ?? "Untitled")}>New board</button>
-        <label className="button">
-          Open .excalidraw file
-          <input type="file" accept=".excalidraw,.json,application/json" hidden
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) create(f.name.replace(/\.(excalidraw|json)$/i, ""), f); }} />
-        </label>
+      <div className="no-account">
+        <a className="button" href="#local">Draw without an account</a>
+        <p className="hint">Your drawing stays in this browser. Sign in later to share it.</p>
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
-      <ul className="boards">
-        {boards.map((b) => (
-          <li key={b.id}>
-            <a href={"#board=" + b.id}>{b.name}</a>
-            <span className="muted">{new Date(b.created).toLocaleDateString()}</span>
-            <button className="link danger" onClick={() => remove(b.id, b.name)}>Delete</button>
-          </li>
-        ))}
-        {!boards.length && <li className="muted">No boards yet.</li>}
-      </ul>
-    </main>
+    </Welcome>
   );
 }
 

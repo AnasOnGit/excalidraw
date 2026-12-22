@@ -1,0 +1,97 @@
+import { useEffect, useRef, useState } from "react";
+import { Excalidraw, CaptureUpdateAction, useHandleLibrary } from "@excalidraw/excalidraw";
+import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import "@excalidraw/excalidraw/index.css";
+import { guestLibrary, useWheelZoom } from "./Board";
+import { LOCAL, localImages, putImage, readLocal } from "./local";
+
+type Scene = { elements: readonly any[]; appState: AppState; files: BinaryFiles };
+const VIEW_KEYS = /^(scrollX|scrollY|zoom|theme|viewBackgroundColor|gridModeEnabled|currentItem.*)$/;
+
+const load = async () => {
+  const elements = readLocal();
+  const files = await localImages(elements).catch(() => []);
+  return { elements, appState: JSON.parse(localStorage.localView ?? "{}"), files: Object.fromEntries(files.map((f) => [f.id, f])) };
+};
+
+// Drawing without an account: nothing is sent to the server
+export function LocalBoard({ signedIn }: { signedIn: boolean }) {
+  const [xapi, setXapi] = useState<ExcalidrawImperativeAPI | null>(null);
+  const [failed, setFailed] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const latest = useRef<Scene | null>(null); // changes not written yet
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stored = useRef(new Set<string>()); // image ids already in this browser
+  useWheelZoom(xapi, wrapper);
+  useHandleLibrary({ excalidrawAPI: xapi, adapter: guestLibrary });
+
+  const write = () => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    if (!latest.current) return;
+    const { elements, appState, files } = latest.current;
+    latest.current = null;
+    const live = elements.filter((e) => !e.isDeleted);
+    for (const { fileId: id } of live) {
+      if (!id || !files[id] || stored.current.has(id)) continue;
+      stored.current.add(id);
+      putImage("local:" + id, files[id]).catch(() => { stored.current.delete(id); setFailed(true); });
+    }
+    try {
+      localStorage[LOCAL] = JSON.stringify(live);
+      localStorage.localView = JSON.stringify(Object.fromEntries(Object.entries(appState).filter(([k]) => VIEW_KEYS.test(k))));
+      setFailed(false);
+    } catch { setFailed(true); } // storage full or blocked
+  };
+
+  useEffect(() => {
+    localStorage.lastBoard = "local="; // where library installs return to
+    const onHide = () => { if (document.visibilityState === "hidden") write(); };
+    addEventListener("pagehide", write);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      removeEventListener("pagehide", write);
+      document.removeEventListener("visibilitychange", onHide);
+      write();
+    };
+  }, []);
+
+  // The same drawing open in another tab: follow its changes, so the two don't overwrite each other
+  useEffect(() => {
+    if (!xapi) return;
+    const onStorage = async (e: StorageEvent) => {
+      if (e.key !== LOCAL) return;
+      const elements = readLocal();
+      latest.current = null;
+      xapi.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
+      for (const wait of [0, 1000]) { // a new image can land just after the drawing
+        await new Promise((r) => setTimeout(r, wait));
+        const have = xapi.getFiles();
+        const missing = (await localImages(elements)).filter((f) => !have[f.id]);
+        if (missing.length) xapi.addFiles(missing);
+      }
+    };
+    addEventListener("storage", onStorage);
+    return () => removeEventListener("storage", onStorage);
+  }, [xapi]);
+
+  return (
+    <div ref={wrapper} style={{ height: "100%", position: "relative" }}>
+      <div className={"banner" + (failed ? " error" : "")} role="status">
+        {failed ? "Not saved: this browser's storage is full or blocked. Save to a file from the menu." : "Saved in this browser only"}
+      </div>
+      <Excalidraw
+        excalidrawAPI={setXapi}
+        autoFocus
+        initialData={load}
+        onChange={(elements, appState, files) => {
+          latest.current = { elements, appState, files };
+          timer.current ??= setTimeout(write, 300);
+        }}
+        renderTopRightUI={() => (
+          <div className="board-bar"><a className="button" href="#">{signedIn ? "Boards" : "Sign in to share"}</a></div>
+        )}
+      />
+    </div>
+  );
+}
