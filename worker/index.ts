@@ -82,6 +82,48 @@ async function saveImage(req: Request, boardId: string, fileId: string) {
   return json({});
 }
 
+// Comments: a thread is a comment with a place on the board (parent is null) plus its replies.
+// Everyone who can open the board reads them; everyone who can edit it writes them.
+type Access = { boardId: string; edit: boolean; owner: boolean };
+async function comments(req: Request, access: Access, user: { id: string; email: string; name: string } | null, id?: string) {
+  const { boardId, edit, owner } = access;
+  const changed = async () => { await rooms().getByName(boardId).commentsChanged(); return list(); };
+  const list = async () => {
+    const { results } = await db().prepare("SELECT id, parent, user_id, author, x, y, text, created, resolved FROM comments WHERE board_id = ? ORDER BY created").bind(boardId).all<any>();
+    return json(results.map(({ user_id, ...c }) => ({ ...c, canDelete: owner || (!!user && user_id === user.id) })));
+  };
+  if (req.method === "GET" && !id) return list();
+  if (!edit) return err(403, "This link can't comment");
+  const body = (await req.json().catch(() => ({}))) as any;
+
+  if (req.method === "POST" && !id) {
+    const text = String(body.text ?? "").trim().slice(0, 2000);
+    if (!text) return err(400, "Write a comment first");
+    const parent = body.parent == null ? null : String(body.parent);
+    const x = parent ? 0 : body.x, y = parent ? 0 : body.y;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return err(400, "Invalid position");
+    if (parent && !(await db().prepare("SELECT 1 FROM comments WHERE id = ? AND board_id = ? AND parent IS NULL").bind(parent, boardId).first()))
+      return err(404, "That comment was deleted");
+    const author = user ? profile(user).name : cleanName(body.name, 40) || "Guest";
+    const added = await db()
+      .prepare("INSERT INTO comments (id, board_id, parent, user_id, author, x, y, text, created) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM comments WHERE board_id = ?) < 1000")
+      .bind(crypto.randomUUID(), boardId, parent, user?.id ?? null, author, x, y, text, now(), boardId).run();
+    return added.meta.changes ? changed() : err(409, "This board has 1,000 comments. Delete some first.");
+  }
+  if (req.method === "PATCH" && id) {
+    await db().prepare("UPDATE comments SET resolved = ? WHERE id = ? AND board_id = ? AND parent IS NULL").bind(body.resolved === true ? 1 : 0, id, boardId).run();
+    return changed();
+  }
+  if (req.method === "DELETE" && id) {
+    const c = await db().prepare("SELECT user_id FROM comments WHERE id = ? AND board_id = ?").bind(id, boardId).first<{ user_id: string | null }>();
+    if (!c) return changed();
+    if (!owner && !(user && c.user_id === user.id)) return err(403, "Only its author or the board's owner can delete this");
+    await db().prepare("DELETE FROM comments WHERE board_id = ?2 AND (id = ?1 OR parent = ?1)").bind(id, boardId).run();
+    return changed();
+  }
+  return err(404, "Not found");
+}
+
 let schemaReady: Promise<unknown> | undefined;
 
 // ---------- routes ----------
@@ -162,6 +204,12 @@ async function route(req: Request): Promise<Response> {
     return dataURL ? json({ dataURL }) : err(404, "Image not found");
   }
 
+  if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})\/comments(?:\/([\w-]{36}))?$/))) {
+    const s = await findShare(m[1]);
+    if (!s) return err(404, "This link has expired or doesn't exist");
+    return comments(req, { boardId: s.board_id, edit: !!s.edit, owner: false }, user, m[2]);
+  }
+
   if (!path.startsWith("/api/")) return err(404, "Not found");
   if (!user) return err(401, "Sign in first");
 
@@ -195,8 +243,23 @@ async function route(req: Request): Promise<Response> {
     return dataURL ? json({ dataURL }) : err(404, "Image not found");
   }
 
+  if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/comments(?:\/([\w-]{36}))?$/))) {
+    const board = await db().prepare("SELECT owner_id FROM boards WHERE id = ?").bind(m[1]).first<{ owner_id: string }>();
+    if (!board) return err(404, "Board not found");
+    return comments(req, { boardId: m[1], edit: true, owner: board.owner_id === user.id }, user, m[2]);
+  }
+
+  // A folder is a name its boards share, so it exists for as long as it has boards. Renaming to "" takes them all out.
+  if (path === "/api/folders" && method === "PATCH") {
+    const body = (await req.json().catch(() => ({}))) as any;
+    const from = cleanName(body.from, 60);
+    if (!from) return err(400, "Pick a folder");
+    await db().prepare("UPDATE boards SET folder = ? WHERE owner_id = ? AND folder = ?").bind(cleanName(body.to, 60), user.id, from).run();
+    return json({});
+  }
+
   if (path === "/api/boards" && method === "GET") {
-    const { results } = await db().prepare("SELECT id, name, created FROM boards WHERE owner_id = ? ORDER BY created DESC").bind(user.id).all();
+    const { results } = await db().prepare("SELECT id, name, created, folder FROM boards WHERE owner_id = ? ORDER BY created DESC").bind(user.id).all();
     return json(results);
   }
 
@@ -204,25 +267,28 @@ async function route(req: Request): Promise<Response> {
     const body = (await req.json().catch(() => ({}))) as any;
     const name = cleanName(body.name, 100) || "Untitled";
     const id = crypto.randomUUID();
-    await db().prepare("INSERT INTO boards VALUES (?, ?, ?, ?)").bind(id, user.id, name, now()).run();
+    await db().prepare("INSERT INTO boards (id, owner_id, name, created, folder) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, name, now(), cleanName(body.folder, 60)).run();
     return json({ id, name });
   }
 
   if ((m = path.match(/^\/api\/boards\/([\w-]{36})$/))) {
-    const board = await db().prepare("SELECT id, name, owner_id FROM boards WHERE id = ?").bind(m[1]).first<any>();
+    const board = await db().prepare("SELECT id, name, owner_id, folder FROM boards WHERE id = ?").bind(m[1]).first<any>();
     if (!board) return err(404, "Board not found");
     if (method === "GET") return json({ id: board.id, name: board.name, owner: board.owner_id === user.id });
     if (method === "PATCH") {
-      if (board.owner_id !== user.id) return err(403, "Only the owner can rename this board");
-      const name = cleanName(((await req.json().catch(() => ({}))) as any).name, 100);
+      if (board.owner_id !== user.id) return err(403, "Only the owner can change this board");
+      const body = (await req.json().catch(() => ({}))) as any;
+      const name = body.name === undefined ? board.name : cleanName(body.name, 100);
+      const folder = body.folder === undefined ? board.folder : cleanName(body.folder, 60);
       if (!name) return err(400, "Enter a name");
-      await db().prepare("UPDATE boards SET name = ? WHERE id = ?").bind(name, board.id).run();
-      return json({ id: board.id, name });
+      await db().prepare("UPDATE boards SET name = ?, folder = ? WHERE id = ?").bind(name, folder, board.id).run();
+      return json({ id: board.id, name, folder });
     }
     if (method === "DELETE") {
       if (board.owner_id !== user.id) return err(403, "Only the owner can delete this board");
       await db().batch([
         db().prepare("DELETE FROM shares WHERE board_id = ?").bind(board.id),
+        db().prepare("DELETE FROM comments WHERE board_id = ?").bind(board.id),
         db().prepare("DELETE FROM boards WHERE id = ?").bind(board.id),
       ]);
       await rooms().getByName(board.id).wipe();
@@ -367,6 +433,10 @@ export class Room extends DurableObject {
 
   async getFile(id: string) {
     return [...(await this.ctx.storage.list<string>({ prefix: `f:${id}:` })).values()].join("");
+  }
+
+  commentsChanged() {
+    this.broadcast(null, { type: "comments" });
   }
 
   // Called when a share link is cancelled

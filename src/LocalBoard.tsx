@@ -4,6 +4,7 @@ import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw
 import "@excalidraw/excalidraw/index.css";
 import { guestLibrary, useWheelZoom } from "./Board";
 import { EditorMenu, useLanguage } from "./editor";
+import { usePresent } from "./Present";
 import { useTheme } from "./theme";
 import { LOCAL, localImages, putImage, readLocal } from "./local";
 
@@ -27,6 +28,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stored = useRef(new Set<string>()); // image ids already in this browser
   useWheelZoom(xapi, wrapper);
+  const [present, presentation] = usePresent(xapi);
   useHandleLibrary({ excalidrawAPI: xapi, adapter: guestLibrary });
 
   const write = () => {
@@ -100,8 +102,9 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
           <div className="board-bar"><a className="button" href={signedIn ? "#" : "#login"}>{signedIn ? "Boards" : "Sign in to share"}</a></div>
         )}
       >
-        <EditorMenu lang={lang} onLang={setLang} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} />
       </Excalidraw>
+      {presentation}
     </div>
   );
 }

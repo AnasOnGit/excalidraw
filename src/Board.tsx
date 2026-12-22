@@ -3,8 +3,10 @@ import { Excalidraw, reconcileElements, CaptureUpdateAction, loadFromBlob, useHa
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { api, takePendingFile } from "./api";
+import { Comments } from "./Comments";
 import { Dialog } from "./Dialog";
 import { EditorMenu, useLanguage } from "./editor";
+import { usePresent } from "./Present";
 import { useTheme } from "./theme";
 import { dropImage, getImage, putImage } from "./local";
 
@@ -57,6 +59,8 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   const [theme, setTheme] = useTheme();
   const [lang, setLang] = useLanguage();
   const [ended, setEnded] = useState("");
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsRevision, setCommentsRevision] = useState(0);
   const [sharing, setSharing] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("offline");
   const syncTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -96,6 +100,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   useEffect(() => { if (!view) localStorage.lastBoard = boardId ? `board=${boardId}` : `share=${shareToken}`; }, []); // where library installs return to
 
   useWheelZoom(xapi, wrapper);
+  const [present, presentation] = usePresent(xapi);
 
   const infoUrl = shareToken ? `/api/share/${shareToken}` : `/api/boards/${boardId}`;
   useEffect(() => {
@@ -218,7 +223,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
         const msg = JSON.parse(data);
         if (msg.type === "elements") {
           // The whole scene: forget what we thought the server had, so anything it lost is sent again by sync() below
-          if (msg.full) { known.current.clear(); boot = msg.boot; }
+          if (msg.full) { known.current.clear(); boot = msg.boot; setCommentsRevision((n) => n + 1); }
           setSaveState(msg.full && msg.saved ? "saved" : "unsaved");
           for (const e of msg.elements) known.current.set(e.id, { ...e });
           if (msg.full && msg.saved) { // drop local copies the server has already stored
@@ -252,6 +257,8 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
           }
         } else if (msg.type === "savefailed") {
           setSaveState("failed");
+        } else if (msg.type === "comments") {
+          setCommentsRevision((n) => n + 1);
         } else if (msg.type === "ended") {
           setEnded(msg.reason);
         } else if (msg.type === "file") {
@@ -305,17 +312,20 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
         name={info?.name}
         onChange={(_, appState) => { setTheme(appState.theme); queueSync(); }}
         onPointerUpdate={({ pointer, button }) => { if (!view) sendPointer({ pointer, button }); }}
-        renderTopRightUI={() => view ? null : (
+        renderTopRightUI={() => (
           <div className="board-bar">
             {boardId && <a className="button" href="#">Boards</a>}
-            <button className={"save " + saveState} onClick={save} disabled={saveState !== "unsaved" && saveState !== "failed"}
-              title="Saves by itself every 30 seconds and when you leave" aria-live="polite">{SAVE_LABEL[saveState]}</button>
+            {!view && <button className={"save " + saveState} onClick={save} disabled={saveState !== "unsaved" && saveState !== "failed"}
+              title="Saves by itself every 30 seconds and when you leave" aria-live="polite">{SAVE_LABEL[saveState]}</button>}
+            <button aria-expanded={commentsOpen} onClick={() => setCommentsOpen(!commentsOpen)}>Comments</button>
             {boardId && <button className="primary" onClick={() => setSharing(true)}>Share</button>}
           </div>
         )}
       >
-        <EditorMenu lang={lang} onLang={setLang} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} />
       </Excalidraw>
+      {presentation}
+      {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={!view} panel={commentsOpen} onPanel={setCommentsOpen} />}
       {sharing && boardId && <ShareDialog boardId={boardId} owner={!!info?.owner} onClose={() => setSharing(false)} />}
     </div>
   );

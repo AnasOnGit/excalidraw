@@ -7,10 +7,12 @@ import { useTheme } from "./theme";
 import { localAsFile, readLocal, removeLocal } from "./local";
 
 const LOCAL_NAME = "My drawing"; // the one made without an account
-type BoardItem = { id: string; name: string; created: number };
-type Open = { kind: "new" } | { kind: "account" } | { kind: "removeLocal" } | { kind: "delete"; board: BoardItem } | null;
+type BoardItem = { id: string; name: string; created: number; folder: string };
+type Open = { kind: "new" } | { kind: "account" } | { kind: "removeLocal" } | { kind: "delete" | "move"; board: BoardItem } | { kind: "renameFolder" } | null;
 
-export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
+const folderHref = (name: string) => (name ? "#folder=" + encodeURIComponent(name) : "#");
+
+export function Home({ me, onMe, folder: wanted }: { me: Me; onMe: (me: Me) => void; folder: string }) {
   const [boards, setBoards] = useState<BoardItem[] | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -24,7 +26,7 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
   useEffect(() => { load(); }, []);
 
   const create = async (name: string, file?: File) => {
-    const b = await api("/api/boards", { name });
+    const b = await api("/api/boards", { name, folder });
     setPendingFile(file ?? null);
     location.hash = "board=" + b.id;
   };
@@ -44,9 +46,19 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
     api(`/api/boards/${board.id}`, { name }, "PATCH").catch((e) => { show(board.name); setError(`“${board.name}” wasn't renamed: ${e.message}`); });
   };
 
+  const folders = [...new Set(boards?.map((b) => b.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const folder = folders.includes(wanted) ? wanted : ""; // an emptied folder is gone: show all boards
+  const renameFolder = async (to: string) => {
+    await api("/api/folders", { from: folder, to }, "PATCH");
+    await load();
+    setOpen(null);
+    location.hash = folderHref(to);
+  };
+
   const matches = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase());
-  const showLocal = hasLocal && matches(LOCAL_NAME);
-  const shown = boards?.filter((b) => matches(b.name));
+  const searching = !!query.trim(); // searches every folder
+  const showLocal = hasLocal && matches(LOCAL_NAME) && (searching || !folder);
+  const shown = boards?.filter((b) => matches(b.name) && (searching || !folder || b.folder === folder));
 
   return (
     <div className={"wall" + (dropping ? " dropping" : "")}
@@ -72,10 +84,23 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
       <main>
         {error && <p className="error" role="alert">{error}</p>}
 
+        {folders.length > 0 && (
+          <nav className="folders" aria-label="Folders">
+            {["", ...folders].map((f) => (
+              <a key={f} href={folderHref(f)} aria-current={!searching && f === folder ? "page" : undefined}>{f || "All boards"}</a>
+            ))}
+            {folder && !searching && (
+              <Menu label={`Actions for folder ${folder}`} icon="dots">
+                <button onClick={() => setOpen({ kind: "renameFolder" })}>Rename folder</button>
+                <button onClick={() => renameFolder("").catch((e) => setError(e.message))}>Remove folder, keep boards</button>
+              </Menu>
+            )}
+          </nav>
+        )}
         {!!boards?.length && !shown?.length && !showLocal && <p className="hint">No boards match “{query}”.</p>}
 
         <ul className="sheets">
-          {!query.trim() && (
+          {!searching && (
             <li className="new">
               <button onClick={() => setOpen({ kind: "new" })}>
                 <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 9c.6 10 .3 20-.2 30M9 24.4c10-.9 20-.8 30-.2" /></svg>
@@ -109,10 +134,11 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
                 <BoardName name={b.name} editing={editing === b.id} onEdit={() => setEditing(b.id)} onDone={(name) => rename(b, name)} />
                 <Menu label={`Actions for ${b.name}`} icon="dots">
                   <button onClick={() => setEditing(b.id)}>Rename</button>
+                  <button onClick={() => setOpen({ kind: "move", board: b })}>Move to folder</button>
                   <button className="danger" onClick={() => setOpen({ kind: "delete", board: b })}>Delete</button>
                 </Menu>
               </div>
-              <p className="hint sheet-note">{new Date(b.created).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</p>
+              <p className="hint sheet-note">{new Date(b.created).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}{b.folder && !(folder && !searching) && `, in ${b.folder}`}</p>
             </li>
           ))}
         </ul>
@@ -120,6 +146,13 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
 
       {open?.kind === "new" && (
         <NameDialog title="New board" label="Board name" initial="Untitled" action="Create board" max={100} onClose={() => setOpen(null)} onSave={create} />
+      )}
+      {open?.kind === "renameFolder" && (
+        <NameDialog title="Rename folder" label="Folder name" initial={folder} action="Rename folder" max={60} onClose={() => setOpen(null)} onSave={renameFolder} />
+      )}
+      {open?.kind === "move" && (
+        <MoveDialog board={open.board} folders={folders} onClose={() => setOpen(null)}
+          onMove={async (to) => { await api(`/api/boards/${open.board.id}`, { folder: to }, "PATCH"); await load(); setOpen(null); }} />
       )}
       {open?.kind === "delete" && (
         <DeleteDialog board={open.board} onClose={() => setOpen(null)} onDone={() => { setOpen(null); load(); }} />
@@ -166,6 +199,37 @@ function NameDialog({ title, label, initial, action, note, max, onSave, onClose 
         {note && <p className="hint">{note}</p>}
         {error && <p className="error" role="alert">{error}</p>}
         <footer><button className="primary" disabled={busy}>{action}</button></footer>
+      </form>
+    </Dialog>
+  );
+}
+
+const NEW_FOLDER = "\n"; // can't be a real name
+function MoveDialog({ board, folders, onMove, onClose }: { board: BoardItem; folders: string[]; onMove: (folder: string) => Promise<void>; onClose: () => void }) {
+  const [to, setTo] = useState(folders.length ? board.folder : NEW_FOLDER);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog title={`Move “${board.name}”`} onClose={onClose}>
+      <form onSubmit={async (e) => {
+        e.preventDefault();
+        const name = to === NEW_FOLDER ? String(new FormData(e.currentTarget).get("name")).trim() : to;
+        if (!name && to === NEW_FOLDER) return setError("Enter a folder name");
+        setBusy(true);
+        try { await onMove(name); } catch (x: any) { setError(x.message); setBusy(false); }
+      }}>
+        {folders.length > 0 && (
+          <label>Folder
+            <select value={to} onChange={(e) => setTo(e.target.value)}>
+              <option value="">No folder</option>
+              {folders.map((f) => <option key={f}>{f}</option>)}
+              <option value={NEW_FOLDER}>New folder</option>
+            </select>
+          </label>
+        )}
+        {to === NEW_FOLDER && <label>New folder name<input name="name" maxLength={60} required autoFocus /></label>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <footer><button className="primary" disabled={busy}>Move board</button></footer>
       </form>
     </Dialog>
   );
