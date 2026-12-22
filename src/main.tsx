@@ -19,17 +19,20 @@ const route = (): Record<string, string> => {
 
 function App() {
   const [hash, setHash] = useState(route);
-  const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const [me, setAccount] = useState<Me | null | undefined>(undefined);
+  // While a new version rolls out, an older server can answer without a name
+  const setMe = (m: Me) => setAccount({ ...m, name: m.name || m.email.split("@")[0] });
   useEffect(() => {
     const on = () => setHash(route());
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
-  useEffect(() => { api("/api/me").then(setMe, () => setMe(null)); }, []);
+  useEffect(() => { api("/api/me").then(setMe).catch(() => setAccount(null)); }, []);
 
   if (me === undefined) return null;
   if (hash.share) return <Shared key={hash.share} token={hash.share} accountName={me?.name} />;
-  if (hash.local !== undefined) return <LocalBoard signedIn={!!me} />;
+  // New visitors start drawing right away; signing in is one click from there
+  if (hash.local !== undefined || (!me && !hash.board && hash.login === undefined)) return <LocalBoard signedIn={!!me} />;
   if (!me) return <Auth onDone={setMe} />;
   if (hash.board) return <Board key={hash.board} boardId={hash.board} username={me.name} />;
   return <Home me={me} onMe={setMe} />;
