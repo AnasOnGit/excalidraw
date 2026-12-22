@@ -125,6 +125,10 @@ const findShare = (token: string) =>
   db().prepare("SELECT s.board_id, s.expires, s.edit, b.locked FROM shares s JOIN boards b ON b.id = s.board_id WHERE s.token = ? AND s.expires > ? AND b.deleted = 0")
     .bind(token, now()).first<{ board_id: string; expires: number; edit: number; locked: number }>();
 
+// Excalidraw names images by a hash, but files made by other tools use any text
+const imageId = (part: string) => { try { return decodeURIComponent(part); } catch { return part; } };
+const imageKey = (id: string) => `f:${encodeURIComponent(id)}:`;
+
 // Callers must have checked that the requester can edit the board
 async function saveImage(req: Request, boardId: string, fileId: string) {
   if (Number(req.headers.get("Content-Length")) > 4 * MAX_IMAGE) return err(413, "That image is too big to share"); // don't buffer absurd uploads
@@ -356,10 +360,10 @@ async function route(req: Request): Promise<Response> {
   }
 
   // Public: images on a shared board
-  if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})\/files\/([\w-]{1,64})$/)) && (method === "GET" || method === "PUT")) {
+  if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})\/files\/([^/]{1,1000})$/)) && (method === "GET" || method === "PUT")) {
     const s = await findShare(m[1]);
-    if (method === "PUT") return s?.edit && !s.locked ? saveImage(req, s.board_id, m[2]) : err(403, "This link can't edit");
-    const dataURL = s && (await rooms().getByName(s.board_id).getFile(m[2]));
+    if (method === "PUT") return s?.edit && !s.locked ? saveImage(req, s.board_id, imageId(m[2])) : err(403, "This link can't edit");
+    const dataURL = s && (await rooms().getByName(s.board_id).getFile(imageId(m[2])));
     return dataURL ? json({ dataURL }) : err(404, "Image not found");
   }
 
@@ -408,11 +412,11 @@ async function route(req: Request): Promise<Response> {
     return json({});
   }
 
-  if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/files\/([\w-]{1,64})$/)) && (method === "GET" || method === "PUT")) {
+  if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/files\/([^/]{1,1000})$/)) && (method === "GET" || method === "PUT")) {
     const board = await boardFor(user, m[1]);
     if (board instanceof Response) return board;
-    if (method === "PUT") return board.edit && !board.locked ? saveImage(req, m[1], m[2]) : err(403, "You can't draw on this board");
-    const dataURL = await rooms().getByName(m[1]).getFile(m[2]);
+    if (method === "PUT") return board.edit && !board.locked ? saveImage(req, m[1], imageId(m[2])) : err(403, "You can't draw on this board");
+    const dataURL = await rooms().getByName(m[1]).getFile(imageId(m[2]));
     return dataURL ? json({ dataURL }) : err(404, "Image not found");
   }
 
@@ -761,7 +765,7 @@ export class Room extends DurableObject {
     for (const [id, at] of this.removed) {
       if (!at || at + KEEP_REMOVED > now()) continue;
       this.removed.set(id, 0); // from here on, an upload of this image starts a new wait
-      await this.ctx.storage.delete([...(await this.ctx.storage.list({ prefix: `f:${id}:` })).keys()]);
+      await this.ctx.storage.delete([...(await this.ctx.storage.list({ prefix: imageKey(id) })).keys()]);
     }
     await this.ctx.storage.put("removed", this.removed);
     await this.scheduleCleanup();
@@ -770,15 +774,15 @@ export class Room extends DurableObject {
   // Images never change once stored. Split up because a stored value can be 2 MB at most.
   async putFile(id: string, dataURL: string) {
     if (this.removed.delete(id)) await this.trackImages(); // coming back by undo: restart the wait until the drawing says so
-    if (await this.ctx.storage.get(`f:${id}:0`)) return;
+    if (await this.ctx.storage.get(imageKey(id) + 0)) return;
     const chunks: Record<string, string> = {};
-    for (let i = 0; i * 1_000_000 < dataURL.length; i++) chunks[`f:${id}:${i}`] = dataURL.slice(i * 1_000_000, (i + 1) * 1_000_000);
+    for (let i = 0; i * 1_000_000 < dataURL.length; i++) chunks[imageKey(id) + i] = dataURL.slice(i * 1_000_000, (i + 1) * 1_000_000);
     await this.ctx.storage.put(chunks);
     this.broadcast(null, { type: "file", id });
   }
 
   async getFile(id: string) {
-    return [...(await this.ctx.storage.list<string>({ prefix: `f:${id}:` })).values()].join("");
+    return [...(await this.ctx.storage.list<string>({ prefix: imageKey(id) })).values()].join("");
   }
 
   commentsChanged() {

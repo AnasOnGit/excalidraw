@@ -52,7 +52,7 @@ export async function sendDrafts() {
       for (const { fileId } of elements) {
         const file = fileId && await getImage("draft:" + fileId);
         if (!file) continue;
-        await api(`${boardPath(id)}/files/${fileId}`, { dataURL: file.dataURL }, "PUT");
+        await api(`${boardPath(id)}/files/${encodeURIComponent(fileId)}`, { dataURL: file.dataURL }, "PUT");
         await dropImage("draft:" + fileId);
       }
       await push(id, elements);
