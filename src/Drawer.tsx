@@ -4,6 +4,23 @@ import { Dialog } from "./Dialog";
 import { Preview, countBoards, type BoardItem } from "./Home";
 import { Icon } from "./Icon";
 
+// Shift+B opens the drawer, unless that would be typing a capital B
+export function useBoardsDrawer(enabled: boolean) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "KeyB" || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target as Element).closest?.("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open], .excalidraw .Modal")) return;
+      e.preventDefault(); // or the B lands in the search box
+      setOpen(true);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [enabled]);
+  return [open, setOpen] as const;
+}
+
 // Look through your boards and folders without leaving the drawing. Boards open in a new tab.
 export function BoardsDrawer({ current, onClose }: { current?: string; onClose: () => void }) {
   const [data, setData] = useState<{ boards: BoardItem[]; folders: string[] } | null>(null);

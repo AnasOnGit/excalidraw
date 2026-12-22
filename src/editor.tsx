@@ -23,7 +23,7 @@ export function EditorMenu({ lang, onLang, onPresent, onBoards }: { lang: string
   return (
     <>
       <MainMenu>
-        {onBoards && <><MainMenu.Item icon={<Icon name="boards" />} onSelect={onBoards}>Your boards</MainMenu.Item><MainMenu.Separator /></>}
+        {onBoards && <><MainMenu.Item icon={<Icon name="boards" />} onSelect={onBoards} shortcut="Shift+B">Your boards</MainMenu.Item><MainMenu.Separator /></>}
         <Item.LoadScene />
         <Item.SaveToActiveFile />
         <Item.Export />
@@ -45,7 +45,7 @@ export function EditorMenu({ lang, onLang, onPresent, onBoards }: { lang: string
         <Item.ChangeCanvasBackground />
       </MainMenu>
       <CommandPalette customCommandPaletteItems={[{ label: "Present", category: "App", icon: PRESENT_ICON, keywords: ["slides", "presentation", "frames"], perform: onPresent },
-        ...(onBoards ? [{ label: "Your boards", category: "App", icon: <Icon name="boards" />, keywords: ["folders", "open", "switch"], perform: onBoards }] : [])]} />
+        ...(onBoards ? [{ label: "Your boards", category: "App", icon: <Icon name="boards" />, shortcut: "Shift+B", keywords: ["folders", "open", "switch"], perform: onBoards }] : [])]} />
     </>
   );
 }

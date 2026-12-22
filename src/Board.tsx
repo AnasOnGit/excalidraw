@@ -4,7 +4,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { api, takePendingFile } from "./api";
 import { Comments } from "./Comments";
-import { BoardsDrawer } from "./Drawer";
+import { BoardsDrawer, useBoardsDrawer } from "./Drawer";
 import { Icon } from "./Icon";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
@@ -65,7 +65,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentsRevision, setCommentsRevision] = useState(0);
   const [sharing, setSharing] = useState(false);
-  const [browsing, setBrowsing] = useState(false);
+  const [browsing, setBrowsing] = useBoardsDrawer(!!boardId);
   const [saveState, setSaveState] = useState<SaveState>("offline");
   const syncTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pointerTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
