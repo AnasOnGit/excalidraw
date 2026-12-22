@@ -7,8 +7,9 @@ import "./app.css";
 const route = (): Record<string, string> => {
   const params = new URLSearchParams(location.hash.slice(1));
   // Coming back from Excalidraw's public library site: reopen the last board, which then installs the library
-  if (params.has("addLibrary") && !params.has("board") && localStorage.lastBoard) {
-    params.set("board", localStorage.lastBoard);
+  if (params.has("addLibrary") && !params.has("board") && !params.has("share") && localStorage.lastBoard) {
+    const [key, value] = localStorage.lastBoard.split("=");
+    params.set(key, value);
     history.replaceState({}, "", "#" + params);
   }
   return Object.fromEntries(params);
@@ -24,11 +25,37 @@ function App() {
   }, []);
   useEffect(() => { api("/api/me").then(setMe, () => setMe(null)); }, []);
 
-  if (hash.share) return <Board key={hash.share} shareToken={hash.share} />;
   if (me === undefined) return null;
+  if (hash.share) return <Shared key={hash.share} token={hash.share} accountName={me?.email.split("@")[0]} />;
   if (!me) return <Auth onDone={setMe} />;
   if (hash.board) return <Board key={hash.board} boardId={hash.board} username={me.email.split("@")[0]} />;
   return <Boards email={me.email} onLogout={() => location.reload()} />;
+}
+
+// Someone opening a share link. If it allows editing, they only need to give a name.
+function Shared({ token, accountName }: { token: string; accountName?: string }) {
+  const [share, setShare] = useState<{ name: string; edit: number } | null>(null);
+  const [error, setError] = useState("");
+  const [name, setName] = useState(accountName ?? "");
+  useEffect(() => { api(`/api/share/${token}`).then(setShare, (e) => setError(e.message)); }, []);
+
+  if (error) return <main className="page narrow"><h1>{error}</h1></main>;
+  if (!share) return null;
+  if (!share.edit || name) return <Board shareToken={token} view={!share.edit} username={name} />;
+  return (
+    <main className="page narrow">
+      <h1>Join “{share.name}”</h1>
+      <form className="stack" onSubmit={(e) => {
+        e.preventDefault();
+        const n = String(new FormData(e.currentTarget).get("name")).trim();
+        if (n) setName(localStorage.guestName = n);
+      }}>
+        <label>Your name<input name="name" required maxLength={40} autoFocus autoComplete="nickname" defaultValue={localStorage.guestName} /></label>
+        <button className="primary">Join</button>
+      </form>
+      <p className="muted">Others on the board will see this name. No account needed.</p>
+    </main>
+  );
 }
 
 function Auth({ onDone }: { onDone: (me: { email: string }) => void }) {
