@@ -4,16 +4,21 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { api, takePendingFile } from "./api";
 
-type Props = { boardId: string; username: string; shareToken?: undefined } | { shareToken: string; boardId?: undefined; username?: undefined };
+// boardId: signed-in user. shareToken: guest with a link, who may only view unless the link allows editing.
+type Props = { boardId: string; username: string; shareToken?: undefined; view?: false } | { shareToken: string; username: string; view: boolean; boardId?: undefined };
 
-// Shape library, saved to the signed-in user's account
-const library = {
+// Shape library: saved to the signed-in user's account, or in the browser for guests
+const accountLibrary = {
   load: () => api("/api/library"),
   save: ({ libraryItems }: { libraryItems: unknown }) => api("/api/library", { libraryItems }, "PUT"),
 };
+const guestLibrary = {
+  load: async () => JSON.parse(localStorage.guestLibrary ?? "null"),
+  save: async (data: unknown) => { localStorage.guestLibrary = JSON.stringify(data); },
+};
 
-export function Board({ boardId, username, shareToken }: Props) {
-  const view = !!shareToken;
+export function Board({ boardId, username, shareToken, view = false }: Props) {
+  const library = boardId ? accountLibrary : guestLibrary;
   const [xapi, setXapi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [info, setInfo] = useState<{ name: string; expires?: number } | null>(null);
   const [ended, setEnded] = useState("");
@@ -27,16 +32,16 @@ export function Board({ boardId, username, shareToken }: Props) {
     excalidrawAPI: view ? null : xapi,
     adapter: {
       load: library.load,
-      save: (data) => library.save(data).catch((e) => {
+      save: (data) => library.save(data).catch((e: any) => {
         xapi?.setToast({ message: `Library not saved: ${e.message}` });
         throw e;
       }),
     },
   });
-  useEffect(() => { if (boardId) localStorage.lastBoard = boardId; }, [boardId]); // where library installs return to
+  useEffect(() => { if (!view) localStorage.lastBoard = boardId ? `board=${boardId}` : `share=${shareToken}`; }, []); // where library installs return to
 
   useEffect(() => {
-    api(view ? `/api/share/${shareToken}` : `/api/boards/${boardId}`).then(setInfo, (e) => setEnded(e.message));
+    api(shareToken ? `/api/share/${shareToken}` : `/api/boards/${boardId}`).then(setInfo, (e) => setEnded(e.message));
   }, [boardId, shareToken]);
 
   const sync = () => {
@@ -57,7 +62,7 @@ export function Board({ boardId, username, shareToken }: Props) {
   const syncFiles = () => {
     if (!xapi) return;
     const have = xapi.getFiles();
-    const base = view ? `/api/share/${shareToken}/files/` : `/api/boards/${boardId}/files/`;
+    const base = shareToken ? `/api/share/${shareToken}/files/` : `/api/boards/${boardId}/files/`;
     for (const e of xapi.getSceneElements()) {
       if (e.type !== "image" || !e.fileId) continue;
       const id = e.fileId;
@@ -86,7 +91,7 @@ export function Board({ boardId, username, shareToken }: Props) {
     let first = true;
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      const sock = (ws.current = new WebSocket(`${proto}://${location.host}/ws/${view ? "share/" + shareToken : "board/" + boardId}`));
+      const sock = (ws.current = new WebSocket(`${proto}://${location.host}/ws/${shareToken ? "share/" + shareToken : "board/" + boardId}`));
       sock.onopen = sync;
       sock.onclose = (e) => {
         if (e.code === 4001) setEnded("This link has expired.");
@@ -102,7 +107,7 @@ export function Board({ boardId, username, shareToken }: Props) {
           if (first) {
             first = false;
             xapi.scrollToContent(undefined, { fitToContent: true });
-            const file = !view && takePendingFile();
+            const file = boardId && takePendingFile();
             if (file) await openFile(file);
           }
           sync(); // push back local edits that won the merge
@@ -135,12 +140,12 @@ export function Board({ boardId, username, shareToken }: Props) {
     }
   };
 
-  if (ended) return <main className="page narrow"><h1>{ended}</h1><p><a href="#">Go to boards</a></p></main>;
+  if (ended) return <main className="page narrow"><h1>{ended}</h1>{boardId && <p><a href="#">Go to boards</a></p>}</main>;
 
   return (
     <div style={{ height: "100%", position: "relative" }}>
-      {view && info?.expires && (
-        <div className="banner">View only · {info.name} · link expires {new Date(info.expires).toLocaleString()}</div>
+      {info?.expires && (
+        <div className="banner">{view ? "View only" : `Editing as ${username}`} · {info.name} · link expires {new Date(info.expires).toLocaleString()}</div>
       )}
       <Excalidraw
         excalidrawAPI={setXapi}
@@ -151,7 +156,7 @@ export function Board({ boardId, username, shareToken }: Props) {
         onPointerUpdate={({ pointer, button }) =>
           !view && ws.current?.readyState === WebSocket.OPEN &&
           ws.current.send(JSON.stringify({ type: "pointer", pointer, button, username }))}
-        renderTopRightUI={() => view ? null : (
+        renderTopRightUI={() => !boardId ? null : (
           <div className="row">
             <a className="button" href="#">Boards</a>
             <button className="primary" onClick={() => setSharing(true)}>Share</button>
@@ -166,13 +171,14 @@ export function Board({ boardId, username, shareToken }: Props) {
 const DURATIONS = [["1 hour", 1], ["1 day", 24], ["7 days", 168], ["30 days", 720]] as const;
 
 function ShareDialog({ boardId, onClose }: { boardId: string; onClose: () => void }) {
+  const [edit, setEdit] = useState(true);
   const [hours, setHours] = useState(24);
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
   const editLink = `${location.origin}/#board=${boardId}`;
   const create = async () => {
     try {
-      const { token } = await api(`/api/boards/${boardId}/share`, { hours });
+      const { token } = await api(`/api/boards/${boardId}/share`, { hours, edit });
       setLink(`${location.origin}/#share=${token}`);
     } catch (e: any) { setError(e.message); }
   };
@@ -181,8 +187,12 @@ function ShareDialog({ boardId, onClose }: { boardId: string; onClose: () => voi
       <div className="dialog stack" role="dialog" aria-label="Share board" onClick={(e) => e.stopPropagation()}>
         <h2>Share</h2>
         <section className="stack">
-          <strong>View-only link (anyone, no account)</strong>
+          <strong>Link for anyone, no account needed</strong>
           <div className="row">
+            <select value={edit ? "edit" : "view"} onChange={(e) => { setEdit(e.target.value === "edit"); setLink(""); }} aria-label="People with the link">
+              <option value="edit">Can edit</option>
+              <option value="view">Can view</option>
+            </select>
             <select value={hours} onChange={(e) => { setHours(+e.target.value); setLink(""); }} aria-label="Link expires after">
               {DURATIONS.map(([label, h]) => <option key={h} value={h}>Expires in {label}</option>)}
             </select>
@@ -192,7 +202,7 @@ function ShareDialog({ boardId, onClose }: { boardId: string; onClose: () => voi
           {error && <p className="error" role="alert">{error}</p>}
         </section>
         <section className="stack">
-          <strong>Edit link (people need an account)</strong>
+          <strong>Permanent edit link, for people with an account</strong>
           <CopyField value={editLink} />
         </section>
         <button onClick={onClose}>Done</button>

@@ -1,5 +1,5 @@
 import { DurableObject, env, exports } from "cloudflare:workers";
-import { SCHEMA } from "./schema";
+import { setupSchema } from "./schema";
 
 const db = () => (env as any).DB as D1Database;
 const rooms = () => (exports as any).Room as DurableObjectNamespace<Room>;
@@ -63,22 +63,36 @@ function toRoom(req: Request, boardId: string, mode: "edit" | "view", expires = 
   return rooms().getByName(boardId).fetch(new Request(req.url, { headers }));
 }
 
+const findShare = (token: string) =>
+  db().prepare("SELECT board_id, expires, edit FROM shares WHERE token = ? AND expires > ?")
+    .bind(token, now()).first<{ board_id: string; expires: number; edit: number }>();
+
+// Callers must have checked that the requester can edit the board
+async function saveImage(req: Request, boardId: string, fileId: string) {
+  if (Number(req.headers.get("Content-Length")) > 4 * MAX_IMAGE) return err(413, "That image is too big to share"); // don't buffer absurd uploads
+  const { dataURL } = (await req.json().catch(() => ({}))) as any;
+  if (typeof dataURL !== "string" || !/^data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]+$/.test(dataURL)) return err(400, "Not an image");
+  if (dataURL.length > MAX_IMAGE) return err(413, "That image is too big to share");
+  await rooms().getByName(boardId).putFile(fileId, dataURL);
+  return json({});
+}
+
 let schemaReady: Promise<unknown> | undefined;
 
 // ---------- routes ----------
 export default {
   async fetch(req: Request) {
-    await (schemaReady ??= db().exec(SCHEMA.trim().replace(/\n+/g, "\n")));
+    await (schemaReady ??= setupSchema(db()).catch((e) => { schemaReady = undefined; throw e; }));
     const url = new URL(req.url);
     const path = url.pathname;
     const method = req.method;
     let m: RegExpMatchArray | null;
 
-    // View-only websocket: anyone with a valid, unexpired share token
+    // Guest websocket: anyone with a valid, unexpired share token, no account needed
     if ((m = path.match(/^\/ws\/share\/([0-9a-f]{64})$/))) {
-      const share = await db().prepare("SELECT board_id, expires FROM shares WHERE token = ? AND expires > ?").bind(m[1], now()).first<any>();
+      const share = await findShare(m[1]);
       if (!share) return err(404, "Link expired or not found");
-      return toRoom(req, share.board_id, "view", share.expires);
+      return toRoom(req, share.board_id, share.edit ? "edit" : "view", share.expires);
     }
 
     const user = await currentUser(req);
@@ -121,15 +135,16 @@ export default {
     // Public: what a share link points at
     if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})$/)) && method === "GET") {
       const s = await db()
-        .prepare("SELECT b.name, s.expires FROM shares s JOIN boards b ON b.id = s.board_id WHERE s.token = ? AND s.expires > ?")
+        .prepare("SELECT b.name, s.expires, s.edit FROM shares s JOIN boards b ON b.id = s.board_id WHERE s.token = ? AND s.expires > ?")
         .bind(m[1], now())
         .first();
       return s ? json(s) : err(404, "This link has expired or doesn't exist");
     }
 
     // Public: images on a shared board
-    if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})\/files\/([\w-]{1,64})$/)) && method === "GET") {
-      const s = await db().prepare("SELECT board_id FROM shares WHERE token = ? AND expires > ?").bind(m[1], now()).first<any>();
+    if ((m = path.match(/^\/api\/share\/([0-9a-f]{64})\/files\/([\w-]{1,64})$/)) && (method === "GET" || method === "PUT")) {
+      const s = await findShare(m[1]);
+      if (method === "PUT") return s?.edit ? saveImage(req, s.board_id, m[2]) : err(403, "This link can't edit");
       const dataURL = s && (await rooms().getByName(s.board_id).getFile(m[2]));
       return dataURL ? json({ dataURL }) : err(404, "Image not found");
     }
@@ -155,17 +170,9 @@ export default {
 
     if ((m = path.match(/^\/api\/boards\/([\w-]{36})\/files\/([\w-]{1,64})$/)) && (method === "GET" || method === "PUT")) {
       if (!(await db().prepare("SELECT 1 FROM boards WHERE id = ?").bind(m[1]).first())) return err(404, "Board not found");
-      const room = rooms().getByName(m[1]);
-      if (method === "GET") {
-        const dataURL = await room.getFile(m[2]);
-        return dataURL ? json({ dataURL }) : err(404, "Image not found");
-      }
-      if (Number(req.headers.get("Content-Length")) > 4 * MAX_IMAGE) return err(413, "That image is too big to share"); // don't buffer absurd uploads
-      const { dataURL } = (await req.json().catch(() => ({}))) as any;
-      if (typeof dataURL !== "string" || !/^data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]+$/.test(dataURL)) return err(400, "Not an image");
-      if (dataURL.length > MAX_IMAGE) return err(413, "That image is too big to share");
-      await room.putFile(m[2], dataURL);
-      return json({});
+      if (method === "PUT") return saveImage(req, m[1], m[2]);
+      const dataURL = await rooms().getByName(m[1]).getFile(m[2]);
+      return dataURL ? json({ dataURL }) : err(404, "Image not found");
     }
 
     if (path === "/api/boards" && method === "GET") {
@@ -203,7 +210,7 @@ export default {
       if (!(hours > 0 && hours <= 24 * 365)) return err(400, "Pick a duration up to one year");
       const token = randomHex();
       const expires = now() + hours * 3_600_000;
-      await db().prepare("INSERT INTO shares VALUES (?, ?, ?)").bind(token, m[1], expires).run();
+      await db().prepare("INSERT INTO shares (token, board_id, expires, edit) VALUES (?, ?, ?, ?)").bind(token, m[1], expires, body.edit === true ? 1 : 0).run();
       return json({ token, expires });
     }
 
@@ -240,6 +247,7 @@ export class Room extends DurableObject {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const conn: Conn = ws.deserializeAttachment();
     if (conn.view) return; // viewers can't edit or show cursors
+    if (conn.expires && conn.expires < now()) return ws.close(4001, "Link expired");
     let msg: any;
     try { msg = JSON.parse(raw as string); } catch { return; }
 
@@ -288,8 +296,8 @@ export class Room extends DurableObject {
     for (const s of this.ctx.getWebSockets()) {
       if (s === from) continue;
       const c: Conn = s.deserializeAttachment();
-      // ponytail: expired viewers are kicked on the next edit, not on a timer; add an alarm if that matters
-      if (c.view && c.expires < now()) { s.close(4001, "Link expired"); continue; }
+      // ponytail: expired guests are kicked on the next edit, not on a timer; add an alarm if that matters
+      if (c.expires && c.expires < now()) { s.close(4001, "Link expired"); continue; }
       try { s.send(data); } catch {}
     }
   }
