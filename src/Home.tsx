@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { exportToSvg } from "@excalidraw/excalidraw";
 import { api, setPendingFile, type Me } from "./api";
 import { Dialog } from "./Dialog";
+import { Menu } from "./Menu";
+import { useTheme } from "./theme";
 import { localAsFile, readLocal, removeLocal } from "./local";
 
+const LOCAL_NAME = "My drawing"; // the one made without an account
 type BoardItem = { id: string; name: string; created: number };
-type Open = { kind: "new" } | { kind: "account" } | { kind: "removeLocal" } | { kind: "rename" | "delete"; board: BoardItem } | null;
+type Open = { kind: "new" } | { kind: "account" } | { kind: "removeLocal" } | { kind: "delete"; board: BoardItem } | null;
 
 export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
   const [boards, setBoards] = useState<BoardItem[] | null>(null);
@@ -13,6 +16,9 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open>(null);
   const [hasLocal, setHasLocal] = useState(() => readLocal().length > 0);
+  const [theme, setTheme] = useTheme();
+  const [editing, setEditing] = useState(""); // id of the board being renamed
+  const fileInput = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
   const load = () => api("/api/boards").then(setBoards, (e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -28,7 +34,19 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
     create(file.name.replace(/\.(excalidraw|json)$/i, ""), file).catch((e) => setError(e.message));
   };
 
-  const shown = boards?.filter((b) => b.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const rename = (board: BoardItem, typed: string) => {
+    setEditing("");
+    const name = typed.trim();
+    if (!name || name === board.name) return;
+    const show = (n: string) => setBoards((all) => all!.map((b) => (b.id === board.id ? { ...b, name: n } : b)));
+    show(name);
+    setError("");
+    api(`/api/boards/${board.id}`, { name }, "PATCH").catch((e) => { show(board.name); setError(`“${board.name}” wasn't renamed: ${e.message}`); });
+  };
+
+  const matches = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase());
+  const showLocal = hasLocal && matches(LOCAL_NAME);
+  const shown = boards?.filter((b) => matches(b.name));
 
   return (
     <div className={"wall" + (dropping ? " dropping" : "")}
@@ -40,52 +58,53 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
         {!!boards?.length && (
           <input type="search" placeholder="Search boards" aria-label="Search boards" value={query} onChange={(e) => setQuery(e.target.value)} />
         )}
-        <button className="account" onClick={() => setOpen({ kind: "account" })} aria-label={`Account: ${me.name}`}>
-          <span className="avatar" aria-hidden="true">{[...me.name][0]?.toUpperCase()}</span>
-          <span className="account-name">{me.name}</span>
-        </button>
+        <button className="primary" onClick={() => setOpen({ kind: "new" })}>New board</button>
+        <Menu label="Menu" icon="bars">
+          <p className="menu-who">{me.name}<span className="hint">{me.email}</span></p>
+          <button onClick={() => setOpen({ kind: "account" })}>Edit your name</button>
+          <button onClick={() => fileInput.current!.click()}>Open file</button>
+          <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
+          <button onClick={() => api("/api/logout", {}).then(() => location.reload(), (e) => setError(e.message))}>Sign out</button>
+        </Menu>
+        <input ref={fileInput} type="file" hidden accept=".excalidraw,.json,application/json" onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = ""; }} />
       </header>
 
       <main>
-        <div className="actions">
-          <button className="primary" onClick={() => setOpen({ kind: "new" })}>New board</button>
-          <label className="button">
-            Open file
-            <input type="file" className="sr-only" accept=".excalidraw,.json,application/json" onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = ""; }} />
-          </label>
-          <span className="hint">You can also drop an .excalidraw file anywhere on this page.</span>
-        </div>
         {error && <p className="error" role="alert">{error}</p>}
 
-        {hasLocal && (
-          <section className="local-note" aria-label="Drawing in this browser">
-            <p>You have a drawing saved only in this browser.</p>
-            <button onClick={() => localAsFile().then((f) => create("My drawing", f)).catch((e) => setError(e.message))}>Copy to my boards</button>
-            <a className="button" href="#local">Open</a>
-            <button className="link danger" onClick={() => setOpen({ kind: "removeLocal" })}>Remove</button>
-          </section>
-        )}
-
-        {boards && !boards.length && (
+        {boards && !boards.length && !hasLocal && (
           <div className="empty">
             <Scribble />
-            <p>Your boards will hang here. Start one and share its link to draw with other people.</p>
+            <p>Your boards will hang here. Start one and share its link to draw with other people, or drop an .excalidraw file on this page.</p>
           </div>
         )}
-        {!!boards?.length && !shown?.length && <p className="hint">No boards match “{query}”.</p>}
+        {!!boards?.length && !shown?.length && !showLocal && <p className="hint">No boards match “{query}”.</p>}
 
         <ul className="sheets">
+          {showLocal && (
+            <li>
+              <a href="#local" aria-label={`Open ${LOCAL_NAME}`}><Preview load={async () => readLocal()} /></a>
+              <div className="sheet-row">
+                <span className="sheet-name"><span>{LOCAL_NAME}</span></span>
+                <Menu label={`Actions for ${LOCAL_NAME}`} icon="dots">
+                  <button onClick={() => localAsFile().then((f) => create(LOCAL_NAME, f)).catch((e) => setError(e.message))}>Copy to my boards</button>
+                  <button className="danger" onClick={() => setOpen({ kind: "removeLocal" })}>Remove</button>
+                </Menu>
+              </div>
+              <p className="hint">Saved only in this browser</p>
+            </li>
+          )}
           {shown?.map((b) => (
             <li key={b.id}>
-              <a href={"#board=" + b.id}>
-                <Preview id={b.id} />
-                <span className="sheet-name">{b.name}</span>
-              </a>
-              <div className="sheet-meta">
-                <span>{new Date(b.created).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</span>
-                <button className="link" onClick={() => setOpen({ kind: "rename", board: b })} aria-label={`Rename ${b.name}`}>Rename</button>
-                <button className="link danger" onClick={() => setOpen({ kind: "delete", board: b })} aria-label={`Delete ${b.name}`}>Delete</button>
+              <a href={"#board=" + b.id} aria-label={`Open ${b.name}`}><Preview load={() => api(`/api/boards/${b.id}/scene`)} /></a>
+              <div className="sheet-row">
+                <BoardName name={b.name} editing={editing === b.id} onEdit={() => setEditing(b.id)} onDone={(name) => rename(b, name)} />
+                <Menu label={`Actions for ${b.name}`} icon="dots">
+                  <button onClick={() => setEditing(b.id)}>Rename</button>
+                  <button className="danger" onClick={() => setOpen({ kind: "delete", board: b })}>Delete</button>
+                </Menu>
               </div>
+              <p className="hint">{new Date(b.created).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</p>
             </li>
           ))}
         </ul>
@@ -93,10 +112,6 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
 
       {open?.kind === "new" && (
         <NameDialog title="New board" label="Board name" initial="Untitled" action="Create board" max={100} onClose={() => setOpen(null)} onSave={create} />
-      )}
-      {open?.kind === "rename" && (
-        <NameDialog title="Rename board" label="Board name" initial={open.board.name} action="Rename board" max={100} onClose={() => setOpen(null)}
-          onSave={async (name) => { await api(`/api/boards/${open.board.id}`, { name }, "PATCH"); setOpen(null); load(); }} />
       )}
       {open?.kind === "delete" && (
         <DeleteDialog board={open.board} onClose={() => setOpen(null)} onDone={() => { setOpen(null); load(); }} />
@@ -111,24 +126,22 @@ export function Home({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
         </Dialog>
       )}
       {open?.kind === "account" && (
-        <NameDialog title="Account" label="Your name" initial={me.name} action="Save name" max={40} onClose={() => setOpen(null)}
+        <NameDialog title="Your name" label="Your name" initial={me.name} action="Save name" max={40} onClose={() => setOpen(null)}
           note={`Shown on your cursor when you draw with others. You sign in as ${me.email}.`}
           onSave={async (name) => {
             const saved: Me = await api("/api/me", { name }, "PATCH");
             if (!saved.name) throw new Error("Your name wasn't saved. Try again in a minute."); // older server, mid-update
             onMe(saved);
             setOpen(null);
-          }}>
-          <button type="button" onClick={() => api("/api/logout", {}).then(() => location.reload())}>Sign out</button>
-        </NameDialog>
+          }} />
       )}
     </div>
   );
 }
 
-function NameDialog({ title, label, initial, action, note, max, onSave, onClose, children }: {
+function NameDialog({ title, label, initial, action, note, max, onSave, onClose }: {
   title: string; label: string; initial: string; action: string; note?: string; max: number;
-  onSave: (name: string) => Promise<void>; onClose: () => void; children?: React.ReactNode;
+  onSave: (name: string) => Promise<void>; onClose: () => void;
 }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -144,7 +157,7 @@ function NameDialog({ title, label, initial, action, note, max, onSave, onClose,
         <label>{label}<input name="name" defaultValue={initial} maxLength={max} required onFocus={(e) => e.target.select()} /></label>
         {note && <p className="hint">{note}</p>}
         {error && <p className="error" role="alert">{error}</p>}
-        <footer>{children}<button className="primary" disabled={busy}>{action}</button></footer>
+        <footer><button className="primary" disabled={busy}>{action}</button></footer>
       </form>
     </Dialog>
   );
@@ -164,8 +177,28 @@ function DeleteDialog({ board, onClose, onDone }: { board: BoardItem; onClose: (
   );
 }
 
+// Click to rename. Enter or clicking away saves, Escape cancels.
+function BoardName({ name, editing, onEdit, onDone }: { name: string; editing: boolean; onEdit: () => void; onDone: (name: string) => void }) {
+  const refocus = useRef(false); // finished with the keyboard: keep focus here
+  if (!editing) return (
+    <button className="sheet-name" title="Click to rename" aria-label={`Rename ${name}`} onClick={onEdit}
+      ref={(el) => { if (el && refocus.current) { refocus.current = false; el.focus(); } }}><span>{name}</span></button>
+  );
+  return (
+    <input className="sheet-name" aria-label="Board name" defaultValue={name} maxLength={100} autoFocus onFocus={(e) => e.target.select()}
+      onBlur={(e) => onDone(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+        if (e.key === "Escape") e.currentTarget.value = name;
+        e.preventDefault(); // or the same Enter would press the name button that takes focus next
+        refocus.current = true;
+        e.currentTarget.blur();
+      }} />
+  );
+}
+
 // Draws the board's actual contents, once it scrolls into view. Shown as an <img> so nothing inside it can run or be clicked.
-function Preview({ id }: { id: string }) {
+function Preview({ load }: { load: () => Promise<any[]> }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [src, setSrc] = useState("");
   useEffect(() => {
@@ -173,7 +206,7 @@ function Preview({ id }: { id: string }) {
       if (!entry.isIntersecting) return;
       seen.disconnect();
       try {
-        const elements = await api(`/api/boards/${id}/scene`);
+        const elements = await load();
         if (!elements.length) return;
         const svg = await exportToSvg({ elements, files: null, exportPadding: 24, appState: { exportBackground: false } });
         setSrc("data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML));
@@ -181,7 +214,7 @@ function Preview({ id }: { id: string }) {
     }, { rootMargin: "200px" });
     seen.observe(ref.current!);
     return () => seen.disconnect();
-  }, [id]);
+  }, []);
   return <span ref={ref} className="sheet">{src && <img src={src} alt="" />}</span>;
 }
 
