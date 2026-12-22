@@ -5,6 +5,7 @@ import "@excalidraw/excalidraw/index.css";
 import { api, openBoard, takePendingFile } from "./api";
 import { Comments } from "./Comments";
 import { Icon } from "./Icon";
+import { OtherCursors, idForHue, useCursor } from "./cursor";
 import { useShapeMenu } from "./contextMenu";
 import { boardPath, draftName, recall, remember } from "./offline";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
@@ -18,7 +19,7 @@ import { dropImage, getImage, putImage } from "./local";
 type SaveState = "saved" | "unsaved" | "saving" | "failed" | "offline";
 const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", unsaved: "Save now", saving: "Saving", failed: "Not saved. Try again", offline: "Offline. Changes are kept in this browser and sent when you're back online" };
 
-type Props = { boardId: string; username: string; shareToken?: undefined; view?: false } | { shareToken: string; username: string; view: boolean; boardId?: undefined };
+type Props = { onName: (name: string) => Promise<unknown> } & ({ boardId: string; username: string; shareToken?: undefined; view?: false } | { shareToken: string; username: string; view: boolean; boardId?: undefined });
 
 // Shape library: saved to the signed-in user's account, or in the browser for guests
 const accountLibrary = {
@@ -61,7 +62,7 @@ function PhoneOnly({ children }: { children: ReactNode }) {
   return useDevice().editor.isMobile ? children : null;
 }
 
-export function Board({ boardId, username, shareToken, view: viewLink = false }: Props) {
+export function Board({ boardId, username, onName, shareToken, view: viewLink = false }: Props) {
   const library = boardId ? accountLibrary : guestLibrary;
   const [xapi, setXapi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [info, setInfo] = useState<{ name: string; expires?: number; owner?: boolean; edit?: boolean | number; locked?: number; own?: boolean; workspace?: string; workspaceName?: string; private?: boolean } | null>(null);
@@ -79,6 +80,7 @@ export function Board({ boardId, username, shareToken, view: viewLink = false }:
   const pointerTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pointerMsg = useRef<object>({});
   const wrapper = useRef<HTMLDivElement>(null);
+  const [hue, openCursor, cursor] = useCursor(wrapper, { name: username, onName, off: view });
   const ws = useRef<WebSocket | null>(null);
   const known = useRef(new Map<string, any>()); // element id -> last version the server has
   const uploaded = useRef(new Set<string>()); // image ids the server has (or is being sent)
@@ -193,13 +195,14 @@ export function Board({ boardId, username, shareToken, view: viewLink = false }:
     };
   }, []);
   const sendPointer = (msg: object) => {
-    pointerMsg.current = { type: "pointer", username, ...msg };
+    pointerMsg.current = { ...msg, type: "pointer", username, hue };
     if (!live.current) return; // nobody to show it to
     pointerTimer.current ??= setTimeout(() => {
       pointerTimer.current = undefined;
       if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(pointerMsg.current));
     }, 50);
   };
+  useEffect(() => { if ("pointer" in pointerMsg.current) sendPointer(pointerMsg.current); }, [username, hue]); // others see the new look right away
   const save = () => {
     if (view || ws.current?.readyState !== WebSocket.OPEN) return false;
     sync(true);
@@ -393,7 +396,7 @@ export function Board({ boardId, username, shareToken, view: viewLink = false }:
           requested.current.delete(msg.id);
           syncFiles();
         } else if (msg.type === "pointer") {
-          collaborators.set(msg.id, { pointer: msg.pointer, button: msg.button, username: msg.username });
+          collaborators.set(msg.id, { pointer: { ...msg.pointer, renderCursor: false }, button: msg.button, username: msg.username, hue: msg.hue ?? 210, id: idForHue(msg.id, msg.hue) }); // drawn by OtherCursors
           xapi.updateScene({ collaborators: new Map(collaborators) });
         } else if (msg.type === "leave") {
           collaborators.delete(msg.id);
@@ -454,11 +457,13 @@ export function Board({ boardId, username, shareToken, view: viewLink = false }:
         onPointerUpdate={({ pointer, button }) => { if (!view) sendPointer({ pointer, button }); }}
         renderTopRightUI={() => bar}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={boardId ? toggleBoards : undefined} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={boardId ? toggleBoards : undefined} onCursor={view ? undefined : openCursor} />
         {view && <PhoneOnly>{bar}</PhoneOnly>}
       </Excalidraw>
       {!boardId && <HomeLink href="#" label="Home" />}
       {presentation}
+      {cursor}
+      {xapi && <OtherCursors xapi={xapi} />}
       {xapi && <Comments xapi={xapi} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={canEdit} panel={commentsOpen} onPanel={setCommentsOpen} />}
       {sharing && boardId && <ShareDialog boardId={boardId} name={info?.name ?? "board"} owner={!!info?.owner} members={info?.workspace ? (info.private ? "Only you" : `Members of ${info.workspaceName}`) : undefined} onClose={() => setSharing(false)} />}
     </div>

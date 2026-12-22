@@ -3,6 +3,7 @@ import { Excalidraw, CaptureUpdateAction, useHandleLibrary } from "@excalidraw/e
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { guestLibrary, useWheelZoom } from "./Board";
+import { useCursor } from "./cursor";
 import { useShapeMenu } from "./contextMenu";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
@@ -33,6 +34,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
   useWheelZoom(xapi, wrapper);
   useShapeMenu(xapi, wrapper);
   const [present, presentation] = usePresent(xapi);
+  const [, openCursor, cursor] = useCursor(wrapper, {});
   useHandleLibrary({ excalidrawAPI: xapi, adapter: guestLibrary });
 
   const write = () => {
@@ -107,10 +109,11 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
         }}
         renderTopRightUI={() => signedIn ? null : <div className="board-bar"><a className="button" href="#login">Sign in to share</a></div>}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={signedIn ? toggleBoards : undefined} />
+        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onBoards={signedIn ? toggleBoards : undefined} onCursor={openCursor} />
       </Excalidraw>
       {!signedIn && <HomeLink href="#login" label="Sign in to your boards" />}
       {presentation}
+      {cursor}
     </div>
   );
 }

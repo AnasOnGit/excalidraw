@@ -276,6 +276,23 @@ kbd { font: 400 13px/1 var(--font); color: var(--ink-soft); padding: 4px 6px; ba
 .emojis label:hover { background: var(--wall); }
 .emojis label:has(:checked) { border-color: var(--highlight); background: var(--wall); }
 .emojis label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
+.swatch { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1px #0002; }
+/* Your own cursor, drawn like the other people's. Drawing tools keep their crosshair. */
+.editor canvas.interactive { cursor: var(--cursor, auto); }
+.cursor-tag { padding: 3px 6px; font: 600 12px/1.2 sans-serif; color: #1e1e1e; white-space: nowrap; border: 1px solid #fff; border-radius: 8px; pointer-events: none; }
+.editor > .cursor-tag { position: absolute; z-index: 3; top: 15px; left: 5px; }
+.others { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+.others > div { position: absolute; top: 0; left: 0; }
+.others img { position: absolute; top: -4px; left: -4px; width: 20px; height: 24px; max-width: none; }
+.others .cursor-tag { position: absolute; top: 15px; left: 5px; }
+.others .down::before { content: ""; position: absolute; top: -15px; left: -15px; width: 28px; height: 28px; border: 1px solid var(--ink); border-radius: 50%; }
+.others .away { opacity: .3; }
+.cursor-preview { display: grid; place-items: center; min-height: 92px; overflow: hidden; background: var(--wall); border-radius: 8px; }
+.cursor-preview div { display: flex; align-items: flex-end; }
+.cursor-preview img { width: 20px; height: 24px; margin-bottom: 14px; }
+.cursor-preview .cursor-tag { margin-left: -7px; }
+.check:not(.button) { display: flex; align-items: center; gap: 10px; }
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
 .emojis input { position: absolute; opacity: 0; }
 /* Quick search */
 .palette { width: min(560px, calc(100vw - 32px)); margin-top: 12vh; }

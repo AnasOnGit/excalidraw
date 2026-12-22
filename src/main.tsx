@@ -42,18 +42,19 @@ function App() {
   useEffect(() => { api("/api/me").then(setMe).catch(() => setAccount(null)); }, []);
 
   if (me === undefined) return null;
-  if (hash.share) return <Shared key={hash.share} token={hash.share} accountName={me?.name} />;
+  const rename = async (name: string) => setMe(await api("/api/me", { name }, "PATCH"));
+  if (hash.share) return <Shared key={hash.share} token={hash.share} accountName={me?.name} onRename={me ? rename : undefined} />;
   if (hash.join) return <Join token={hash.join} me={me} onMe={setMe} />;
   // New visitors start drawing right away; signing in is one click from there
   if (hash.local !== undefined || (!me && !hash.board && hash.login === undefined)) return me ? <Workspace><LocalBoard signedIn /></Workspace> : <LocalBoard signedIn={false} />;
   if (!me) return <Auth onDone={setMe} />;
-  if (hash.board) return <Workspace current={hash.board}><Board key={hash.board} boardId={hash.board} username={me.name} /></Workspace>;
+  if (hash.board) return <Workspace current={hash.board}><Board key={hash.board} boardId={hash.board} username={me.name} onName={rename} /></Workspace>;
   if (hash.trash !== undefined) return <Trash />;
   return <Home me={me} onMe={setMe} folder={hash.folder ?? ""} />;
 }
 
 // Someone opening a share link. If it allows editing, they only need to give a name.
-function Shared({ token, accountName }: { token: string; accountName?: string }) {
+function Shared({ token, accountName, onRename }: { token: string; accountName?: string; onRename?: (name: string) => Promise<void> }) {
   const [share, setShare] = useState<{ name: string; edit: number } | null>(null);
   const [error, setError] = useState("");
   const [name, setName] = useState(accountName ?? "");
@@ -61,7 +62,8 @@ function Shared({ token, accountName }: { token: string; accountName?: string })
 
   if (error) return <Welcome><h1>{error}</h1><p className="hint">Ask the person who sent it for a new link.</p></Welcome>;
   if (!share) return null;
-  if (!share.edit || name) return <Board shareToken={token} view={!share.edit} username={name} />;
+  if (!share.edit || name) return <Board shareToken={token} view={!share.edit} username={name}
+    onName={async (n) => { if (onRename) await onRename(n); else localStorage.guestName = n; setName(n); }} />;
   return (
     <Welcome>
       <h1>Join “{share.name}”</h1>

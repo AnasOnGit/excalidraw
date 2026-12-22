@@ -685,7 +685,7 @@ export class Room extends DurableObject {
     } else if (msg.type === "save") {
       await this.save();
     } else if (msg.type === "pointer") {
-      this.broadcast(ws, { type: "pointer", id: conn.id, pointer: msg.pointer, button: msg.button, username: String(msg.username).slice(0, 60) });
+      this.broadcast(ws, { type: "pointer", id: conn.id, pointer: msg.pointer, button: msg.button, username: String(msg.username).slice(0, 60), hue: Number.isInteger(msg.hue / 10) && msg.hue >= 0 && msg.hue <= 360 ? msg.hue : 210 });
     }
   }
 

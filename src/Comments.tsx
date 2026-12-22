@@ -19,19 +19,9 @@ const Avatar = ({ name }: { name: string }) => <span className="avatar" aria-hid
 const when = (t: number) => new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 // Pins over the drawing, the open thread, and the list of all threads
-export function Comments({ xapi, url, revision, username, canComment, panel, onPanel }: Props) {
-  const [all, setAll] = useState<Comment[]>([]);
-  const [error, setError] = useState("");
-  const [open, setOpen] = useState(""); // id of the open thread
-  const [placing, setPlacing] = useState(false);
-  const [draft, setDraft] = useState<{ x: number; y: number } | null>(null); // where a new thread will go
-  const [showResolved, setShowResolved] = useState(false);
+// Which part of the drawing is on screen, for things placed on top of it
+export function useViewport(xapi: ExcalidrawImperativeAPI) {
   const [view, setView] = useState({ x: 0, y: 0, zoom: 1, width: 0, height: 0 });
-
-  const [moving, setMoving] = useState<{ id: string; x: number; y: number } | null>(null); // a thread being dragged, until the server has its new place
-  const grab = useRef<{ active: boolean; moved: boolean; px: number; py: number; x: number; y: number } | null>(null);
-
-  useEffect(() => { if (revision) api(url).then(setAll, (e) => setError(e.message)); }, [revision]);
   useEffect(() => {
     const read = () => {
       const s = xapi.getAppState();
@@ -42,6 +32,22 @@ export function Comments({ xapi, url, revision, username, canComment, panel, onP
     const stop = [xapi.onChange(read), xapi.onScrollChange(() => queueMicrotask(read))];
     return () => stop.forEach((f) => f());
   }, [xapi]);
+  return view;
+}
+
+export function Comments({ xapi, url, revision, username, canComment, panel, onPanel }: Props) {
+  const [all, setAll] = useState<Comment[]>([]);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(""); // id of the open thread
+  const [placing, setPlacing] = useState(false);
+  const [draft, setDraft] = useState<{ x: number; y: number } | null>(null); // where a new thread will go
+  const [showResolved, setShowResolved] = useState(false);
+  const view = useViewport(xapi);
+
+  const [moving, setMoving] = useState<{ id: string; x: number; y: number } | null>(null); // a thread being dragged, until the server has its new place
+  const grab = useRef<{ active: boolean; moved: boolean; px: number; py: number; x: number; y: number } | null>(null);
+
+  useEffect(() => { if (revision) api(url).then(setAll, (e) => setError(e.message)); }, [revision]);
   useEffect(() => {
     if (!placing) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setPlacing(false); } };
