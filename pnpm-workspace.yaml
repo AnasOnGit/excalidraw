@@ -1,6 +1,11 @@
 packages:
-  - "."
+  - .
+
 allowBuilds:
   esbuild: true
-  workerd: true
   sharp: true
+  workerd: true
+
+# Exports the editor's own CommandPalette, which 0.18.1 leaves out. Drop it once a release has it.
+patchedDependencies:
+  '@excalidraw/excalidraw@0.18.1': patches/@excalidraw__excalidraw@0.18.1.patch

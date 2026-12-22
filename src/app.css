@@ -147,13 +147,14 @@ dialog .row input { flex: 1; }
 
 /* On the board */
 .excalidraw.excalidraw { --ui-font: var(--font); }
+.excalidraw .language { width: 100%; height: 2rem; }
 .board-bar { display: flex; gap: 8px; }
 .board-bar button, .board-bar .button { min-height: 36px; padding: 0 12px; font-size: 14px; }
 .board-bar a.button { color: var(--ink); }
 /* Narrow windows: no room beside the toolbar */
-@media (max-width: 1100px) { .excalidraw:not(.excalidraw--mobile) .board-bar { position: fixed; top: 100px; right: 16px; } }
+@media (max-width: 1100px) { .excalidraw:not(.excalidraw--mobile) .board-bar { position: fixed; top: 100px; inset-inline-end: 16px; } }
 /* Phones: the toolbar fills the top row, so the bar sits under it */
-.excalidraw--mobile .board-bar { position: fixed; top: 72px; left: 16px; }
+.excalidraw--mobile .board-bar { position: fixed; top: 72px; inset-inline-start: 16px; }
 .board-bar .save { min-width: 72px; }
 .board-bar .save.unsaved { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
 .board-bar .save.failed { border-color: var(--stop); color: var(--stop); }

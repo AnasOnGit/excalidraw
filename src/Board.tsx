@@ -4,6 +4,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { api, takePendingFile } from "./api";
 import { Dialog } from "./Dialog";
+import { EditorMenu, useLanguage } from "./editor";
 import { useTheme } from "./theme";
 import { dropImage, getImage, putImage } from "./local";
 
@@ -54,6 +55,7 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   const [xapi, setXapi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [info, setInfo] = useState<{ name: string; expires?: number; owner?: boolean } | null>(null);
   const [theme, setTheme] = useTheme();
+  const [lang, setLang] = useLanguage();
   const [ended, setEnded] = useState("");
   const [sharing, setSharing] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("offline");
@@ -290,12 +292,13 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
   return (
     <div ref={wrapper} style={{ height: "100%", position: "relative" }}>
       {info?.expires && (
-        <div className="banner">{view ? "View only" : `Editing as ${username}`} on “{info.name}”, link expires {new Date(info.expires).toLocaleString()}</div>
+        <div className="banner" dir="ltr">{view ? "View only" : `Editing as ${username}`} on “{info.name}”, link expires {new Date(info.expires).toLocaleString()}</div>
       )}
       <Excalidraw
         excalidrawAPI={setXapi}
         autoFocus
         theme={theme}
+        langCode={lang}
         UIOptions={{ canvasActions: { toggleTheme: true } }}
         isCollaborating={!view}
         viewModeEnabled={view}
@@ -310,7 +313,9 @@ export function Board({ boardId, username, shareToken, view = false }: Props) {
             {boardId && <button className="primary" onClick={() => setSharing(true)}>Share</button>}
           </div>
         )}
-      />
+      >
+        <EditorMenu lang={lang} onLang={setLang} />
+      </Excalidraw>
       {sharing && boardId && <ShareDialog boardId={boardId} owner={!!info?.owner} onClose={() => setSharing(false)} />}
     </div>
   );

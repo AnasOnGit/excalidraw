@@ -8,7 +8,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
     ref.current?.querySelector<HTMLInputElement>("form input")?.focus(); // otherwise the close button gets it
   }, []);
   return (
-    <dialog ref={ref} aria-label={title} onClose={onClose} onKeyDown={(e) => e.stopPropagation()}
+    <dialog ref={ref} dir="ltr" aria-label={title} onClose={onClose} onKeyDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => { if (e.target === ref.current) ref.current.close(); }}>
       <div className="dialog-body">
         <header>

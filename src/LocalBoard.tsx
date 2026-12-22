@@ -3,6 +3,7 @@ import { Excalidraw, CaptureUpdateAction, useHandleLibrary } from "@excalidraw/e
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { guestLibrary, useWheelZoom } from "./Board";
+import { EditorMenu, useLanguage } from "./editor";
 import { useTheme } from "./theme";
 import { LOCAL, localImages, putImage, readLocal } from "./local";
 
@@ -19,6 +20,7 @@ const load = async () => {
 export function LocalBoard({ signedIn }: { signedIn: boolean }) {
   const [xapi, setXapi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [theme, setTheme] = useTheme();
+  const [lang, setLang] = useLanguage();
   const [failed, setFailed] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const latest = useRef<Scene | null>(null); // changes not written yet
@@ -79,13 +81,14 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
 
   return (
     <div ref={wrapper} style={{ height: "100%", position: "relative" }}>
-      <div className={"banner" + (failed ? " error" : "")} role="status">
+      <div className={"banner" + (failed ? " error" : "")} role="status" dir="ltr">
         {failed ? "Not saved: this browser's storage is full or blocked. Save to a file from the menu." : "Saved in this browser only"}
       </div>
       <Excalidraw
         excalidrawAPI={setXapi}
         autoFocus
         theme={theme}
+        langCode={lang}
         UIOptions={{ canvasActions: { toggleTheme: true } }}
         initialData={load}
         onChange={(elements, appState, files) => {
@@ -96,7 +99,9 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
         renderTopRightUI={() => (
           <div className="board-bar"><a className="button" href={signedIn ? "#" : "#login"}>{signedIn ? "Boards" : "Sign in to share"}</a></div>
         )}
-      />
+      >
+        <EditorMenu lang={lang} onLang={setLang} />
+      </Excalidraw>
     </div>
   );
 }
