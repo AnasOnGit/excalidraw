@@ -31,7 +31,7 @@ export function reach(all: Iterable<El>, from = ""): El[] {
 
 // The same drawing under new ids, so a copied block doesn't share its details with the original
 export function copyTree(elements: El[], from: string): { level: string; elements: El[] } {
-  const ids = new Map([from, ...elements.flatMap((e) => [e.id, insideOf(e)])].filter(Boolean).map((id) => [id, crypto.randomUUID() as string]));
+  const ids = new Map([from, ...elements.flatMap((e) => [e.id, insideOf(e), ...(e.groupIds ?? [])])].filter(Boolean).map((id) => [id, crypto.randomUUID() as string]));
   // Bindings, labels and frames point to each other by id. An id is always a whole string.
   const copy = JSON.parse(JSON.stringify(elements), (key, value) => (typeof value === "string" && key !== "text" && key !== "originalText" && ids.get(value)) || value);
   return { level: ids.get(from)!, elements: copy };

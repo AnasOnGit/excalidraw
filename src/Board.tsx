@@ -9,6 +9,7 @@ import { Layers } from "./Layers";
 import { CursorDialog, OtherCursors, idForHue, useHue } from "./cursor";
 import { FontDialog } from "./font";
 import { useShapeMenu } from "./contextMenu";
+import { DropHint } from "./Drop";
 import { Inside, useLevels } from "./levels";
 import { boardPath, draftName, recall, remember } from "./offline";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
@@ -349,7 +350,8 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
             writeDraft();
           }
           const newest = new Map<string, any>(levels.all().map((e) => [e.id, e]));
-          if (first) for (const [id, { e }] of draft.current!) if (!(newest.get(id)?.version >= e.version)) newest.set(id, e);
+          // On reconnecting, only what left the scene (a file was opened over it) is missing here: without it the server's copy would bring it back
+          if (msg.full) for (const [id, { e }] of draft.current!) if (first ? !(newest.get(id)?.version >= e.version) : !newest.has(id)) newest.set(id, e);
           const local = [...newest.values()];
           // Someone who can only look sees exactly what the server has, not edits that are still waiting in this browser
           const elements = view && msg.full ? levels.show(msg.elements) : levels.merge(local, msg.elements);
@@ -480,6 +482,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       {styling === "font" && <FontDialog onClose={() => setStyling("")} />}
       {styling === "cursor" && <CursorDialog name={username} onName={username ? onName : undefined} onClose={() => setStyling("")} />}
       {xapi && <OtherCursors xapi={xapi} level={levels.level} />}
+      {xapi && <DropHint xapi={xapi} levels={levels} view={view} />}
       {xapi && <Inside levels={levels} xapi={xapi} view={view} name={info?.name ?? "Board"} />}
       {xapi && layersOpen && <Layers levels={levels} xapi={xapi} name={info?.name ?? "Board"} onClose={() => setLayersOpen(false)} />}
       {xapi && <Comments xapi={xapi} levels={levels} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={canEdit} panel={commentsOpen} onPanel={setCommentsOpen} />}
