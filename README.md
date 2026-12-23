@@ -1,6 +1,6 @@
-# exlidraw
+# Excalidraw on Cloudflare
 
-Self-hosted [Excalidraw](https://github.com/excalidraw/excalidraw) on Cloudflare Workers, with accounts, live collaboration and expiring view-only links.
+Self-hosted [Excalidraw](https://github.com/excalidraw/excalidraw) on Cloudflare Workers, with accounts, team workspaces, live collaboration, and share links that expire and allow viewing or editing.
 
 ```bash
 pnpm install

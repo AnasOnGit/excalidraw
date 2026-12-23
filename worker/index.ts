@@ -9,7 +9,8 @@ const AUTOSAVE = 30_000; // how often a board being edited is written to storage
 const KEEP_REMOVED = DAY; // how long an image stays stored after its last copy is deleted from the drawing, so undo still works
 const KEEP_TRASH = 30 * DAY; // how long a deleted board can be restored; src/Trash.tsx shows the days left
 const MAX_IMAGE = 8_000_000; // data URL characters; Excalidraw itself caps images at 4 MB
-const MAX_LIBRARY = 1_900_000; // bytes; ponytail: one D1 row per user (2 MB limit), split per item if people hit it
+const MAX_LIBRARY = 1_900_000; // bytes; a library is one D1 row per user, and those are 2 MB at most
+const TRY_AGAIN = 15 * 60_000; // how long wrong passwords count: 20 from one address or 100 for one account, then signing in waits
 
 // ---------- helpers ----------
 // no-store: browsers otherwise keep a 410 for good, and a restored board would still seem to be in Trash
@@ -264,7 +265,7 @@ async function workspaces(req: Request, path: string, user: User): Promise<Respo
       db().prepare(`UPDATE boards SET space = ? WHERE space = ? AND ${left}`).bind(which, priv, id, which),
     ])]);
     if (!done.meta.changes) return (await roleIn(id, which)) ? err(409, "A workspace needs an owner. Make someone else an owner first.") : err(404, "That person already left");
-    // ponytail: reaches the 900 boards edited last; a queue if a workspace outgrows that
+    // Reaches the 900 boards edited last. A bigger workspace would need a queue.
     const { results } = await db().prepare("SELECT id FROM boards WHERE space = ? AND deleted = 0 ORDER BY updated DESC LIMIT 900").bind(id).all<{ id: string }>();
     await refreshRooms(results.map((b) => b.id), which);
     return json({});
@@ -339,8 +340,16 @@ async function route(req: Request): Promise<Response> {
   if (path === "/api/login" && method === "POST") {
     const c = await readCreds(req);
     if ("error" in c) return err(400, c.error!);
+    // Counted as wrong until it turns out right, so many tries at the same moment can't slip through
+    const ip = (req.headers.get("CF-Connecting-IP") ?? "").split(":").slice(0, 4).join(":"); // one IPv6 connection has many addresses, with the same start
+    const [, counted] = await db().batch([
+      db().prepare("DELETE FROM tries WHERE at <= ?").bind(now() - TRY_AGAIN),
+      db().prepare("INSERT INTO tries (ip, email, at) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM tries WHERE ip = ?1) < 20 AND (SELECT COUNT(*) FROM tries WHERE email = ?2) < 100").bind(ip, c.email, now()),
+    ]);
+    if (!counted.meta.changes) return err(429, "Too many wrong passwords. Try again in 15 minutes.");
     const row = await db().prepare("SELECT id, pw, name FROM users WHERE email = ?").bind(c.email).first<any>();
     if (!row || !(await checkPassword(c.password, row.pw))) return err(401, "Wrong email or password");
+    await db().prepare("DELETE FROM tries WHERE ip = ? AND email = ?").bind(ip, c.email).run();
     return startSession(row.id, c.email, row.name);
   }
 
@@ -876,7 +885,7 @@ export class Room extends DurableObject {
     for (const s of this.ctx.getWebSockets()) {
       if (s === from) continue;
       const c: Conn = s.deserializeAttachment();
-      // ponytail: expired guests are kicked on the next edit, not on a timer; add an alarm if that matters
+      // Guests whose link ended are disconnected at the next edit, not on a timer
       if (c.ended) continue;
       if (c.expires && c.expires < now()) { this.end(s, 4001, "This link has expired."); continue; }
       try { s.send(data); } catch {}

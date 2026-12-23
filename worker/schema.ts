@@ -1,4 +1,4 @@
-// ponytail: tables are created on first request; switch to `cf d1 migrations` once columns start changing.
+// Tables are created on the first request, so a new installation needs no setup.
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, pw TEXT NOT NULL, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -14,6 +14,10 @@ CREATE TABLE IF NOT EXISTS members (workspace_id TEXT NOT NULL, user_id TEXT NOT
 CREATE INDEX IF NOT EXISTS members_user ON members(user_id);
 CREATE TABLE IF NOT EXISTS invites (token TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, role TEXT NOT NULL, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS libraries (user_id TEXT PRIMARY KEY, items TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tries (ip TEXT NOT NULL, email TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS tries_ip ON tries(ip, at);
+CREATE INDEX IF NOT EXISTS tries_email ON tries(email, at);
+CREATE INDEX IF NOT EXISTS tries_at ON tries(at);
 `;
 
 export async function setupSchema(db: D1Database) {
