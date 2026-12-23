@@ -2,6 +2,12 @@
 
 Self-hosted [Excalidraw](https://github.com/excalidraw/excalidraw) on Cloudflare Workers, with accounts, team workspaces, live collaboration, and share links that expire and allow viewing or editing.
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/AnasOnGit/excalidraw)
+
+The button copies this repository to your GitHub or GitLab account and deploys it to your Cloudflare account, creating the database on the way. There is nothing to set up afterwards: open the address you get and create an account. Anyone who knows that address can create one too.
+
+## Run it yourself
+
 ```bash
 pnpm install
 pnpm dev          # local
