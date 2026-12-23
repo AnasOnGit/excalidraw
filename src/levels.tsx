@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { CaptureUpdateAction, exportToBlob, exportToSvg, getCommonBounds, newElementWith, reconcileElements, restoreElements, serializeAsJSON } from "@excalidraw/excalidraw";
+import { CaptureUpdateAction, exportToBlob, exportToSvg, getCommonBounds, loadFromBlob, newElementWith, reconcileElements, restoreElements, serializeAsJSON } from "@excalidraw/excalidraw";
 import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useViewport } from "./Comments";
 import { Icon } from "./Icon";
@@ -96,6 +96,19 @@ export class Levels {
       return newElementWith(e, { customData: { ...rest, inside: copy.level } });
     }) });
     if (file) this.api!.scrollToContent(undefined, { fitToContent: true });
+  };
+  /** Adds a file to the drawing on screen, with its middle at x, y */
+  insert = async (file: Blob, x: number, y: number) => {
+    const scene = await loadFromBlob(file, null, null), api = this.api!;
+    const { elements } = copyTree(scene.elements.filter((e) => !e.isDeleted), ""); // new ids: the same file may be added twice
+    const nested = unpack(elements), top = nested?.top ?? elements, [l, t, r, b] = boundsOf(top);
+    this.add(nested?.rest ?? []);
+    api.addFiles(Object.values(scene.files ?? {}));
+    api.updateScene({
+      elements: [...api.getSceneElementsIncludingDeleted(), ...top.map((e) => ({ ...e, index: null, x: e.x + x - (l + r) / 2, y: e.y + y - (t + b) / 2 }))],
+      appState: { selectedElementIds: Object.fromEntries(top.filter((e) => !e.containerId).map((e) => [e.id, true])), selectedGroupIds: {} },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
   };
   /** One picture with everything in it */
   picture = async (name?: string) => {

@@ -9,6 +9,7 @@ import { useShapeMenu } from "./contextMenu";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { Icon } from "./Icon";
 import { Layers } from "./Layers";
+import { DropHint } from "./Drop";
 import { Inside, useLevels } from "./levels";
 import { reach } from "./level";
 import { usePresent } from "./Present";
@@ -129,6 +130,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
         <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save()} onPicture={() => levels.picture("drawing")} onBoards={signedIn ? toggleBoards : undefined} onCursor={() => setStyling("cursor")} onFont={() => setStyling("font")} />
       </Excalidraw>
       {!signedIn && <HomeLink href="#login" label="Sign in to your boards" />}
+      {xapi && <DropHint xapi={xapi} levels={levels} view={false} />}
       {xapi && <Inside levels={levels} xapi={xapi} view={false} name="My drawing" />}
       {xapi && layersOpen && <Layers levels={levels} xapi={xapi} name="My drawing" onClose={() => setLayersOpen(false)} />}
       {presentation}
