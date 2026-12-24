@@ -17,8 +17,9 @@ export function Menu({ label, icon, trigger, children }: { label: string; icon?:
           const menu = e.currentTarget, at = menu.previousElementSibling!.getBoundingClientRect();
           const up = innerHeight - at.bottom < 290 && at.top > 290; // no room below
           menu.style.top = (up ? at.top - 4 : at.bottom + 4) + scrollY + "px";
-          menu.style.right = trigger ? "auto" : document.documentElement.clientWidth - at.right + "px";
-          menu.style.left = trigger ? at.left + "px" : "";
+          const start = trigger && at.left + at.right < innerWidth; // toward the side with more room
+          menu.style.right = start ? "auto" : document.documentElement.clientWidth - at.right + "px";
+          menu.style.left = start ? at.left + "px" : "";
           menu.style.translate = up ? "0 -100%" : "";
         }}>
         {children}

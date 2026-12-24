@@ -359,9 +359,26 @@ dialog .fonts + .check { display: flex; align-items: center; gap: 10px; }
 .board-bar button[aria-expanded="true"] { border-color: var(--ink); }
 .board-bar .save.unsaved { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
 .board-bar .save.failed { border-color: var(--stop); color: var(--stop); }
+/* Who else is here. The editor has a list too, without you in it */
+.excalidraw .UserList__wrapper { display: none; }
+.people { display: flex; align-items: center; gap: 8px; }
+.people .avatar { flex: none; color: #1e1e1e; font-weight: 600; }
+.people .face { min-width: 0; min-height: 0; border: 0; border-radius: 50%; background: none; }
+.people [aria-pressed="true"] .avatar { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--ink); }
+.people .more { font-size: 14px; color: var(--ink-soft); }
+.people .menu-switch { gap: 2px; padding: 0 6px 0 4px; border-radius: 18px; background: var(--tool); }
+.people .menu { width: 240px; font: 400 16px/1.5 var(--font); }
+.people .menu p { margin: 0; padding: 6px 12px; text-align: center; white-space: nowrap; }
+.people .menu :is(button, .you) { display: flex; align-items: center; justify-content: flex-start; gap: 12px; box-sizing: border-box; width: 100%; min-height: 42px; padding: 0 12px; border: 0; font: inherit; }
+.people .menu .end { display: flex; margin-inline-start: auto; }
+.excalidraw--mobile .people :is(.face, .more, .menu-switch .glyph:last-child) { display: none; } /* the list has them */
+.excalidraw--mobile .people .menu-switch { padding: 0 4px; }
 /* Narrow windows: no room beside the toolbar */
 @media (max-width: 1000px) { .excalidraw:not(.excalidraw--mobile) .board-bar { position: fixed; top: 100px; inset-inline-end: 16px; } }
 @media (max-width: 1300px) { .docked .excalidraw:not(.excalidraw--mobile) .board-bar { position: fixed; top: 100px; inset-inline-end: 16px; } }
+/* Room for the buttons but not for people next to them */
+@media (min-width: 1001px) and (max-width: 1300px) { .excalidraw:not(.excalidraw--mobile, .docked *) .people { position: fixed; top: 64px; inset-inline-end: 16px; } }
+@media (min-width: 1301px) and (max-width: 1600px) { .docked .excalidraw:not(.excalidraw--mobile) .people { position: fixed; top: 64px; inset-inline-end: 16px; } }
 /* Phones: the toolbar fills the top row, so the logo and the bar sit under it */
 .excalidraw--mobile .board-bar { position: fixed; z-index: 3; top: 72px; inset-inline-start: 60px; }
 .work .excalidraw--mobile .board-bar { inset-inline-start: 104px; }

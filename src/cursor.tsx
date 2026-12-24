@@ -6,7 +6,7 @@ import { Dialog } from "./Dialog";
 // The site's cursors: Excalidraw's arrow for other people on a board, in the color you picked, and one in the same style for each thing you can do.
 // Excalidraw has 37 colors, one per 10 degrees of hue. These are easy to tell apart.
 const COLORS: [hue: number, name: string][] = [[0, "Red"], [30, "Orange"], [50, "Yellow"], [90, "Lime"], [140, "Green"], [180, "Turquoise"], [210, "Blue"], [250, "Violet"], [290, "Purple"], [330, "Pink"]];
-const colorOf = (hue: number) => `hsl(${hue}, 100%, 83%)`;
+export const colorOf = (hue: number) => `hsl(${hue}, 100%, 83%)`;
 
 // Drawn around the point that clicks. [shape, width of its colored line, filled, creases drawn on top]
 const DOUBLE = "M-8 0H8M-5-3-8 0l3 3M5-3 8 0 5 3";
@@ -42,8 +42,11 @@ export function idForHue(person: string, hue: number) {
   return person; // no such color, or none sent: Excalidraw picks one
 }
 
+/** What someone has on screen: the middle, the size and which drawing */
+export type Seen = { x: number; y: number; w: number; h: number; level: string };
+
 // The other people's cursors. Excalidraw's own are part of its canvas, which dark mode inverts, so nobody would see the color that was picked.
-export type Person = { pointer?: { x: number; y: number; level?: string }; button?: string; username?: string; hue: number };
+export type Person = { view?: Seen; pointer?: { x: number; y: number; level?: string }; button?: string; username?: string; hue: number };
 export function OtherCursors({ xapi, level }: { xapi: ExcalidrawImperativeAPI; level: string }) {
   const view = useViewport(xapi);
   const [people, setPeople] = useState(() => xapi.getAppState().collaborators);
