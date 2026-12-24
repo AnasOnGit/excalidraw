@@ -11,6 +11,7 @@ import { FontDialog } from "./font";
 import { useShapeMenu } from "./contextMenu";
 import { DropHint } from "./Drop";
 import { Inside, useLevels } from "./levels";
+import { Minimap } from "./Minimap";
 import { boardPath, draftName, recall, remember } from "./offline";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
@@ -474,6 +475,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
         renderTopRightUI={() => bar}
       >
         <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save(info?.name)} onPicture={() => levels.picture(info?.name)} onBoards={boardId ? toggleBoards : undefined} onCursor={() => setStyling("cursor")} onFont={() => setStyling("font")} />
+        {xapi && <Minimap xapi={xapi} />}
         {view && <PhoneOnly>{bar}</PhoneOnly>}
       </Excalidraw>
       {!ready && <Loading text={info?.name ? `Opening “${info.name}”…` : "Opening board…"} />}

@@ -11,6 +11,7 @@ import { Icon } from "./Icon";
 import { Layers } from "./Layers";
 import { DropHint } from "./Drop";
 import { Inside, useLevels } from "./levels";
+import { Minimap } from "./Minimap";
 import { reach } from "./level";
 import { usePresent } from "./Present";
 import { toggleBoards } from "./Sidebar";
@@ -128,6 +129,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
         renderTopRightUI={() => <div className="board-bar"><button title="Layers" aria-label="Layers" aria-expanded={layersOpen} onClick={() => setLayersOpen(!layersOpen)}><Icon name="layers" /></button>{!signedIn && <a className="button" href="#login">Sign in to share</a>}</div>}
       >
         <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save()} onPicture={() => levels.picture("drawing")} onBoards={signedIn ? toggleBoards : undefined} onCursor={() => setStyling("cursor")} onFont={() => setStyling("font")} />
+        {xapi && <Minimap xapi={xapi} />}
       </Excalidraw>
       {!signedIn && <HomeLink href="#login" label="Sign in to your boards" />}
       {xapi && <DropHint xapi={xapi} levels={levels} view={false} />}
