@@ -6,7 +6,7 @@ import { api, openBoard, takePendingFile } from "./api";
 import { Comments } from "./Comments";
 import { Icon } from "./Icon";
 import { Layers } from "./Layers";
-import { CursorDialog, OtherCursors, idForHue, useHue } from "./cursor";
+import { CursorDialog, OtherCursors, idForHue, useHue, type Seen } from "./cursor";
 import { FontDialog } from "./font";
 import { useShapeMenu } from "./contextMenu";
 import { DropHint } from "./Drop";
@@ -15,6 +15,7 @@ import { boardPath, draftName, recall, remember } from "./offline";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
 import { toggleBoards } from "./Sidebar";
+import { People } from "./People";
 import { ShareDialog } from "./Share";
 import { Loading } from "./loading";
 import { useTheme } from "./theme";
@@ -85,7 +86,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
   const [saveState, setSaveState] = useState<SaveState>("offline");
   const syncTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pointerTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const pointerMsg = useRef<object>({});
+  const pointerMsg = useRef<{ pointer?: object; button?: string }>({});
   const wrapper = useRef<HTMLDivElement>(null);
   const hue = useHue();
   const [styling, setStyling] = useState<"" | "cursor" | "font">("");
@@ -203,15 +204,24 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       removeEventListener("leaving", onHide);
     };
   }, []);
-  const sendPointer = (msg: object) => {
-    pointerMsg.current = { ...msg, type: "pointer", username, hue };
-    if (!live.current) return; // nobody to show it to
+  const me = useRef({ username, hue });
+  me.current = { username, hue };
+  // Left out while following someone: two people following each other would keep moving one another
+  // So someone who follows a person who follows a third stays put
+  const seen = (): Seen | undefined => {
+    const s = xapi!.getAppState(), { x, y, zoom } = levels.view();
+    return s.userToFollow ? undefined : { x, y, w: s.width / zoom, h: s.height / zoom, level: levels.level };
+  };
+  // Tells the others we are here, where our cursor is and what we look at
+  const sendPointer = (msg: { pointer?: object; button?: string } = {}) => {
+    Object.assign(pointerMsg.current, msg);
+    if (view || !live.current) return; // nobody to show it to
     pointerTimer.current ??= setTimeout(() => {
       pointerTimer.current = undefined;
-      if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(pointerMsg.current));
+      if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ type: "pointer", ...pointerMsg.current, ...me.current, view: seen() }));
     }, 50);
   };
-  useEffect(() => { if ("pointer" in pointerMsg.current) sendPointer(pointerMsg.current); }, [username, hue]); // others see the new look right away
+  useEffect(() => sendPointer(), [username, hue]); // others see the new look right away
   const save = () => {
     if (view || ws.current?.readyState !== WebSocket.OPEN) return false;
     sync(true);
@@ -324,7 +334,9 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
         else setTimeout(retry, 2000);
       });
     };
+    const nobody = () => { collaborators.clear(); xapi.updateScene({ collaborators: new Map() }); };
     const connect = () => {
+      nobody(); // whoever is here says so once we are in
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const sock = (ws.current = new WebSocket(`${proto}://${location.host}/ws/${shareToken ? "share/" + shareToken : "board/" + boardId}`));
       let boot = "";
@@ -333,6 +345,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
         setSaveState("offline");
         live.current = false;
         setOthers(false);
+        if (!stopped) nobody();
         if (first && !shown && !stopped && e.code < 4000) showKept();
         if (e.code >= 4000) setEnded(e.reason);
         else if (!stopped) setTimeout(retry, 2000);
@@ -372,7 +385,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
         } else if (msg.type === "people") {
           live.current = msg.n > 1;
           setOthers(live.current);
-          if (live.current) { sync(); syncFiles(); }
+          if (live.current) { sync(); syncFiles(); sendPointer(); }
         } else if (msg.type === "saved") {
           if (msg.boot === boot) {
             // Edits from the last few seconds may have been sent after this save, so they stay until the next one
@@ -409,8 +422,9 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
           requested.current.delete(msg.id);
           syncFiles();
         } else if (msg.type === "pointer") {
-          collaborators.set(msg.id, { pointer: { ...msg.pointer, renderCursor: false, ...((msg.pointer?.level ?? "") !== levels.level && { tool: "pointer" }) }, button: msg.button, username: msg.username, hue: msg.hue ?? 210, id: idForHue(msg.id, msg.hue) }); // drawn by OtherCursors
+          collaborators.set(msg.id, { view: msg.view ?? collaborators.get(msg.id)?.view, pointer: msg.pointer && { ...msg.pointer, renderCursor: false, ...((msg.pointer?.level ?? "") !== levels.level && { tool: "pointer" }) }, button: msg.button, username: msg.username, hue: msg.hue ?? 210, id: idForHue(msg.id, msg.hue) }); // drawn by OtherCursors
           xapi.updateScene({ collaborators: new Map(collaborators) });
+          if (msg.view && xapi.getAppState().userToFollow?.socketId === msg.id) levels.follow(msg.view);
         } else if (msg.type === "leave") {
           collaborators.delete(msg.id);
           xapi.updateScene({ collaborators: new Map(collaborators) });
@@ -418,10 +432,16 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       };
     };
     connect();
+    const stopWatching = [
+      xapi.onScrollChange(() => sendPointer()),
+      xapi.onUserFollow(({ userToFollow, action }) => { const at = collaborators.get(userToFollow.socketId)?.view; if (action === "FOLLOW" && at) levels.follow(at); }),
+    ];
     return () => {
       stopped = true;
+      stopWatching.forEach((f) => f());
       clearTimeout(syncTimer.current); // the editor is being torn down, so its scene must not be synced any more
       clearTimeout(pointerTimer.current);
+      syncTimer.current = pointerTimer.current = undefined; // or nothing would be sent after reconnecting
       ws.current?.close();
     };
   }, [xapi, info]);
@@ -443,6 +463,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
 
   const bar = (
     <div className="board-bar">
+      {xapi && <People xapi={xapi} me={view ? undefined : { name: username, hue }} />}
       {!view && <button className={"save " + saveState} onClick={save} disabled={saveState !== "unsaved" && saveState !== "failed"}
         title={SAVE_LABEL[saveState] + (saveState === "offline" ? "" : others ? ". Saves by itself every 30 seconds and when you leave." : ". Changes are kept in this browser until you save or leave.")} aria-live="polite"><Icon name={saveState} /><span className="sr-only">{SAVE_LABEL[saveState]}</span></button>}
       {info?.locked ? <button title={info.own ? "Locked, so nobody can draw here. Click to unlock." : "Locked, so nobody can draw here"} aria-label={info.own ? "Unlock board" : "Board is locked"} disabled={!info.own}

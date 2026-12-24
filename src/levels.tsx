@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { CaptureUpdateAction, exportToBlob, exportToSvg, getCommonBounds, loadFromBlob, newElementWith, reconcileElements, restoreElements, serializeAsJSON } from "@excalidraw/excalidraw";
 import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useViewport } from "./Comments";
+import type { Seen } from "./cursor";
 import { Icon } from "./Icon";
 import { canHold, copyTree, fit, goIn, goOut, inOrder, insideOf, leftovers, levelOf, nameOf, pack, putIn, reach, unpack } from "./level";
 
@@ -136,7 +137,7 @@ export class Levels {
   view = (): View => { const s = this.api!.getAppState(), zoom = s.zoom.value; return { x: s.width / 2 / zoom - s.scrollX, y: s.height / 2 / zoom - s.scrollY, zoom }; };
   fit = (block: El, contents: El[]) => fit(block, boundsOf(contents), this.api!.getAppState());
 
-  go = (level: string, to?: View) => {
+  go = (level: string, to?: View, following = false) => {
     const api = this.api!, s = api.getAppState();
     this.fade();
     const all = this.all();
@@ -153,7 +154,7 @@ export class Levels {
     const zoom = Math.min(30, Math.max(0.1, to.zoom));
     api.updateScene({
       elements, captureUpdate: NEVER,
-      appState: { zoom: { value: zoom as any }, scrollX: s.width / 2 / zoom - to.x, scrollY: s.height / 2 / zoom - to.y, selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null, selectedLinearElement: null, contextMenu: null },
+      appState: { zoom: { value: zoom as any }, scrollX: s.width / 2 / zoom - to.x, scrollY: s.height / 2 / zoom - to.y, selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null, selectedLinearElement: null, contextMenu: null, userToFollow: following ? s.userToFollow : null },
     });
     api.history.clear(); // undo works within a drawing: its steps would be applied to the wrong one
     this.wrapper?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true }); // so shortcuts keep working
@@ -162,6 +163,13 @@ export class Levels {
   enter = (block: El, from?: View) => {
     const contents = this.contents(block), f = this.fit(block, contents);
     this.go(insideOf(block)!, goIn(f, from ?? { x: f.cx, y: f.cy, zoom: 1 / f.full }));
+  };
+  /** Shows what someone else has on screen, all of it whatever the shape of their window */
+  follow = ({ level, x, y, w, h }: Seen) => {
+    if (level !== this.level && level && !this.has(level)) return;
+    const s = this.api!.getAppState(), zoom = Math.min(30, Math.max(0.1, Math.min(s.width / w, s.height / h)));
+    if (level !== this.level) return this.go(level, { x, y, zoom }, true);
+    this.api!.updateScene({ appState: { zoom: { value: zoom as any }, scrollX: s.width / 2 / zoom - x, scrollY: s.height / 2 / zoom - y }, captureUpdate: NEVER });
   };
   /** Where the block we are in lies around its drawing, how much of the screen the two take at 100%, and their edges */
   within = (block: El) => {
@@ -202,6 +210,7 @@ export class Levels {
   check = (zoomed: number) => {
     const s: any = this.api!.getAppState(), v = this.view();
     if (s.newElement || s.multiElement || s.editingTextElement || s.selectionElement || s.resizingElement || s.selectedElementsAreBeingDragged || s.croppingElementId) return;
+    if (s.userToFollow) return; // they decide where we are
     if (this.level && this.locked) return;
     const around = this.level && this.owner(this.level);
     if (around && zoomed <= 0) {
