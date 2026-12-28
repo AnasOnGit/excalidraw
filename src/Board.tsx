@@ -9,9 +9,11 @@ import { Layers } from "./Layers";
 import { CursorDialog, OtherCursors, idForHue, useHue, type Seen } from "./cursor";
 import { FontDialog } from "./font";
 import { useShapeMenu } from "./contextMenu";
+import { Components } from "./components";
 import { DropHint } from "./Drop";
 import { Inside, useLevels } from "./levels";
 import { Minimap } from "./Minimap";
+import { Notes } from "./Notes";
 import { boardPath, draftName, recall, remember } from "./offline";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
@@ -495,7 +497,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
         onPointerUpdate={({ pointer, button }) => { if (!view) sendPointer({ pointer: { ...pointer, level: levels.level }, button }); }}
         renderTopRightUI={() => bar}
       >
-        <EditorMenu lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save(info?.name)} onPicture={() => levels.picture(info?.name)} onBoards={boardId ? toggleBoards : undefined} onCursor={() => setStyling("cursor")} onFont={() => setStyling("font")} />
+        <EditorMenu levels={view ? undefined : levels} lang={lang} onLang={setLang} onPresent={present} onSave={() => levels.save(info?.name)} onPicture={() => levels.picture(info?.name)} onBoards={boardId ? toggleBoards : undefined} onCursor={() => setStyling("cursor")} onFont={() => setStyling("font")} />
         {xapi && <Minimap xapi={xapi} />}
         {view && <PhoneOnly>{bar}</PhoneOnly>}
       </Excalidraw>
@@ -507,7 +509,9 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       {xapi && <OtherCursors xapi={xapi} level={levels.level} />}
       {xapi && <DropHint xapi={xapi} levels={levels} view={view} />}
       {xapi && <Inside levels={levels} xapi={xapi} view={view} name={info?.name ?? "Board"} />}
-      {xapi && layersOpen && <Layers levels={levels} xapi={xapi} name={info?.name ?? "Board"} onClose={() => setLayersOpen(false)} />}
+      {xapi && ready && !view && <Components levels={levels} xapi={xapi} />}
+      {xapi && !view && <Notes xapi={xapi} />}
+      {xapi && layersOpen && <Layers levels={levels} xapi={xapi} view={view} name={info?.name ?? "Board"} onClose={() => setLayersOpen(false)} />}
       {xapi && <Comments xapi={xapi} levels={levels} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={canEdit} panel={commentsOpen} onPanel={setCommentsOpen} />}
       {sharing && boardId && <ShareDialog boardId={boardId} name={info?.name ?? "board"} owner={!!info?.owner} members={info?.workspace ? (info.private ? "Only you" : `Members of ${info.workspaceName}`) : undefined} onClose={() => setSharing(false)} />}
     </div>

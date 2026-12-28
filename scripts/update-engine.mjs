@@ -38,6 +38,8 @@ try {
 console.log(`\nExcalidraw went from ${before} to ${version}, and types, tests and build pass. Now try it with "pnpm dev":
 - zoom into a block with details, and out again
 - right-click a block: the menu has icons and "Add details inside"
+- press N and click: a sticky note, ready to type in, with its button in the toolbar
+- make a component, duplicate it and change the main one: the copy follows
 - cursors, in light and dark mode
 - save a board and open it again
 Those lean on names inside the engine that the checks can't see.`);

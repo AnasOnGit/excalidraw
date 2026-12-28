@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { CaptureUpdateAction, exportToBlob, exportToSvg, getCommonBounds, loadFromBlob, newElementWith, reconcileElements, restoreElements, serializeAsJSON } from "@excalidraw/excalidraw";
 import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useViewport } from "./Comments";
+import { duplicated } from "./component";
 import type { Seen } from "./cursor";
 import { Icon } from "./Icon";
 import { canHold, copyTree, fit, goIn, goOut, inOrder, insideOf, leftovers, levelOf, nameOf, pack, putIn, reach, unpack } from "./level";
@@ -19,6 +20,7 @@ export class Levels {
   wrapper: HTMLElement | null = null;
   level = ""; // the drawing on screen
   rest = new Map<string, El>(); // elements of all the others
+  pressed = false; // a mouse button or finger is down. The engine's own cursorButton stays down after a right click
   moved = () => {}; // called after going in or out
   private frame?: { scale: number; mx: number; my: number }; // how this drawing sat in its block when we came in: drawing here must not move or resize what is around it
   locked = localStorage.getItem("lockInside") === "1"; // stay in the block however far you zoom out or move
@@ -42,7 +44,7 @@ export class Levels {
     this.groups = undefined;
     return mine as El[];
   };
-  private add = (elements: El[]) => { for (const e of elements) this.rest.set(e.id, e); this.groups = undefined; };
+  add = (elements: El[]) => { for (const e of elements) this.rest.set(e.id, e); this.groups = undefined; };
   /** What is drawn inside a block */
   contents = (block: El): El[] => {
     if (!this.groups) {
@@ -70,9 +72,10 @@ export class Levels {
   // A copied block gets its own copy of its details. Cut and paste moves them.
   onDuplicate = (next: readonly El[], prev: readonly El[]) => {
     const old = new Set(prev.map((e) => e.id));
+    const same = duplicated(next, prev, [...this.rest.values()], this.pressed);
     const taken = new Set([...this.rest.values(), ...prev].filter((e) => !e.isDeleted).map(insideOf));
     for (const e of next) {
-      const inside = !old.has(e.id) && insideOf(e);
+      const inside = !old.has(e.id) && !same.has(e.id) && insideOf(e); // copies of a component share their details
       if (!inside) continue;
       if (taken.has(inside)) {
         const copy = copyTree(reach(this.all(), inside), inside);
@@ -88,13 +91,17 @@ export class Levels {
     const old = scene.some((e) => e.customData?.contents); // files from before 23 December 2026 kept it within the block
     const file = unpack(scene);
     if (!file && !old) return;
+    const copied = new Map<string, string>(); // copies of a component show the same drawing
     this.api!.updateScene({ captureUpdate: NEVER, elements: (file?.top ?? scene).map((e) => {
       const { contents, inside, ...rest } = e.customData ?? {};
       const found = Array.isArray(contents) ? (restoreElements(contents as any, null) as El[]) : inside && file ? reach(file.rest, inside) : [];
       if (!inside || !found.length) return file ? newElementWith(e, { customData: e.customData }, true) : e;
-      const copy = copyTree(found, inside);
-      this.add(copy.elements);
-      return newElementWith(e, { customData: { ...rest, inside: copy.level } });
+      if (!copied.has(inside)) {
+        const copy = copyTree(found, inside, true);
+        this.add(copy.elements);
+        copied.set(inside, copy.level);
+      }
+      return newElementWith(e, { customData: { ...rest, inside: copied.get(inside) } });
     }) });
     if (file) this.api!.scrollToContent(undefined, { fitToContent: true });
   };
@@ -121,7 +128,8 @@ export class Levels {
     download(new Blob([boardFile(this.all(), this.api!.getAppState(), this.api!.getFiles())], { type: "application/vnd.excalidraw+json" }), `${name || this.api!.getName()}.excalidraw`);
   };
 
-  owner = (level: string) => { const all = this.all().filter((e) => insideOf(e) === level); return all.find((e) => !e.isDeleted) ?? all[0]; };
+  private via = new Map<string, string>(); // the block we went in by: copies of a component show the same drawing
+  owner = (level: string) => { const all = this.all().filter((e) => insideOf(e) === level), live = all.filter((e) => !e.isDeleted); return live.find((e) => e.id === this.via.get(level)) ?? live[0] ?? all[0]; };
   /** The way from the board to where we are */
   path = (level = this.level): { level: string; block: El; name: string }[] => {
     const steps: { level: string; block: El; name: string }[] = [], all = this.all();
@@ -157,11 +165,14 @@ export class Levels {
       appState: { zoom: { value: zoom as any }, scrollX: s.width / 2 / zoom - to.x, scrollY: s.height / 2 / zoom - to.y, selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null, selectedLinearElement: null, contextMenu: null, userToFollow: following ? s.userToFollow : null },
     });
     api.history.clear(); // undo works within a drawing: its steps would be applied to the wrong one
-    this.wrapper?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true }); // so shortcuts keep working
+    this.focus();
     this.moved();
   };
+  /** So shortcuts keep working after a click on one of our buttons */
+  focus = () => this.wrapper?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
   enter = (block: El, from?: View) => {
     const contents = this.contents(block), f = this.fit(block, contents);
+    this.via.set(insideOf(block)!, block.id);
     this.go(insideOf(block)!, goIn(f, from ?? { x: f.cx, y: f.cy, zoom: 1 / f.full }));
   };
   /** Shows what someone else has on screen, all of it whatever the shape of their window */
@@ -268,7 +279,7 @@ export function useLevels(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObje
     if (!xapi || !el) return;
     // Only zooming by hand goes in or out, not the editor moving to a search result. A pinch counts once the fingers are
     // off: the engine measures it from where it started, which is another drawing by then.
-    let wheeled = 0, pressed = false, panned = false, byHand = 0, pinching = false, last = xapi.getAppState().zoom.value, direction = 0;
+    let wheeled = 0, panned = false, byHand = 0, pinching = false, last = xapi.getAppState().zoom.value, direction = 0;
     const fingers = new Set<number>();
     const settle = () => { if (direction && !pinching && fingers.size < 2 && Date.now() - byHand < 400) { const d = direction; direction = 0; levels.check(d); last = xapi.getAppState().zoom.value; } };
     const move = () => { levels.check(0); last = xapi.getAppState().zoom.value; };
@@ -282,15 +293,15 @@ export function useLevels(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObje
     };
     addEventListener("wheel", zoom, { capture: true, passive: false });
     const hand = (e: Event) => { if (e.type === "wheel") wheeled = Date.now(); if (!(e instanceof KeyboardEvent) || /^[-+=_]$/.test(e.key)) byHand = Date.now(); };
-    const down = (e: PointerEvent) => { pressed = true; panned = false; if (e.pointerType === "touch") fingers.add(e.pointerId); };
-    const up = (e: PointerEvent) => { pressed = false; if (panned) setTimeout(move); panned = false; const two = fingers.size > 1; fingers.delete(e.pointerId); if (two) { byHand = Date.now(); setTimeout(settle); } };
+    const down = (e: PointerEvent) => { levels.pressed = true; panned = false; if (e.pointerType === "touch") fingers.add(e.pointerId); };
+    const up = (e: PointerEvent) => { levels.pressed = false; if (panned) setTimeout(move); panned = false; const two = fingers.size > 1; fingers.delete(e.pointerId); if (two) { byHand = Date.now(); setTimeout(settle); } };
     const pinch = (e: Event) => { pinching = e.type !== "gestureend"; if (!pinching) { byHand = Date.now(); setTimeout(settle); } }; // Safari
     const on: [string, any][] = [["wheel", hand], ["click", hand], ["keydown", hand], ["pointerdown", down], ["pointerup", up], ["pointercancel", up], ["gesturestart", pinch], ["gestureend", pinch]];
     for (const [type, fn] of on) addEventListener(type, fn, { capture: true, passive: true });
     const stop = [
       xapi.onScrollChange((_x, _y, { value }) => {
         if (value === last) { // moved, by wheel or by dragging: not by the editor itself
-          if (pressed) panned = true;
+          if (levels.pressed) panned = true;
           else if (Date.now() - wheeled < 400) queueMicrotask(move);
           return;
         }
@@ -395,7 +406,7 @@ export function Inside({ levels, xapi, view, name }: { levels: Levels; xapi: Exc
 }
 
 // The drawing in a block, as a picture. Redone (by its key) when it changes.
-function Contents({ elements, files, dark, scale }: { elements: El[]; files: BinaryFiles; dark: boolean; scale: number }) {
+export function Contents({ elements, files, dark, scale }: { elements: El[]; files: BinaryFiles; dark: boolean; scale: number }) {
   const [src, setSrc] = useState("");
   const box = useRef(boundsOf(elements)).current;
   useEffect(() => {
