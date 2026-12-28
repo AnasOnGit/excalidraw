@@ -5,7 +5,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useViewport } from "./Comments";
 import { measure } from "./components";
 import { Icon } from "./Icon";
-import { draggedTo, enlarged, MIN, reattached } from "./note";
+import { draggedTo, enlarged, MIN, PAD as EDGE, reattached } from "./note";
 
 type El = any;
 const NOTE = "note", SIZE = 250;
@@ -23,8 +23,8 @@ export function Notes({ xapi }: { xapi: ExcalidrawImperativeAPI }) {
       if (last && host.previousSibling !== last) last.parentNode!.insertBefore(host, last.nextSibling); // the toolbar is another one on phones
       setActive(tool.type === "custom" && tool.customType === NOTE);
     };
-    // Keeps the notes you resize or write in large enough. Undone together with that.
-    let before = new Map<string, El>(), written = "", from = [0, 0], to = [0, 0];
+    // Keeps the notes you resize large enough. Undone together with that.
+    let before = new Map<string, El>(), from = [0, 0], to = [0, 0];
     const track = (e: PointerEvent) => {
       const s = xapi.getAppState(), at = [(e.clientX - s.offsetLeft) / s.zoom.value - s.scrollX, (e.clientY - s.offsetTop) / s.zoom.value - s.scrollY];
       if (e.type === "pointerdown") from = at;
@@ -32,10 +32,9 @@ export function Notes({ xapi }: { xapi: ExcalidrawImperativeAPI }) {
     };
     const fit = () => {
       const s = xapi.getAppState();
-      if (s.editingTextElement) written = (s.editingTextElement as El).containerId ?? "";
       if (s.editingTextElement || s.newElement) return;
       const all = xapi.getSceneElementsIncludingDeleted() as readonly El[];
-      const mine = all.filter((e) => !e.isDeleted && e.customData?.created && (s.selectedElementIds[e.id] || e.id === written)), changed = new Map<string, El>();
+      const mine = all.filter((e) => !e.isDeleted && e.customData?.created && s.selectedElementIds[e.id]), changed = new Map<string, El>();
       if (!s.isResizing) before = new Map(mine.map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height, angle: e.angle }]));
       for (const note of mine) {
         const label = all.find((e) => e.containerId === note.id && !e.isDeleted);
@@ -48,7 +47,6 @@ export function Notes({ xapi }: { xapi: ExcalidrawImperativeAPI }) {
           if (to) changed.set(e.id, newElementWith(e, to));
         }
       }
-      written = "";
       if (changed.size) xapi.updateScene({ elements: all.map((e) => changed.get(e.id) ?? e), captureUpdate: CaptureUpdateAction.EVENTUALLY });
     };
     read();
@@ -76,7 +74,7 @@ export function Notes({ xapi }: { xapi: ExcalidrawImperativeAPI }) {
 const pick = (xapi: ExcalidrawImperativeAPI) => { xapi.setActiveTool({ type: "custom", customType: NOTE }); xapi.setCursor("crosshair"); };
 
 function add(xapi: ExcalidrawImperativeAPI, x: number, y: number) {
-  const [note] = convertToExcalidrawElements([{ type: "rectangle", x: x - SIZE / 2, y: y - SIZE / 2, width: SIZE, height: SIZE, backgroundColor: "#ffec99", strokeColor: "transparent", fillStyle: "solid", strokeWidth: 1, roughness: 0, roundness: null, customData: { created: Date.now() } }]);
+  const [note] = convertToExcalidrawElements([{ type: "rectangle", x: x - SIZE / 2, y: y - SIZE / 2, width: SIZE, height: SIZE, backgroundColor: "#ffec99", strokeColor: "transparent", fillStyle: "solid", strokeWidth: 1, roughness: 0, roundness: { type: 3, value: 10 }, customData: { created: Date.now() } }]);
   xapi.setActiveTool({ type: "selection" });
   xapi.updateScene({ elements: [...xapi.getSceneElementsIncludingDeleted(), note], appState: { selectedElementIds: { [note.id]: true }, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
   // Enter on a selected shape starts its label
@@ -84,7 +82,7 @@ function add(xapi: ExcalidrawImperativeAPI, x: number, y: number) {
 }
 
 // The day a note was made, in its bottom right corner like the engine's own notes have it. Kept in customData.created.
-const EDGE = 16, SIZE_OF_DATE = 12, WIDTH = 72, INK = "#1e1e1e";
+const SIZE_OF_DATE = 12, WIDTH = 72, INK = "#1e1e1e";
 const dated = (e: El) => !e.isDeleted && Number.isFinite(e.customData?.created) && e.width >= MIN && e.height >= MIN;
 const dateOf = (e: El) => {
   const made = new Date(e.customData.created);
@@ -95,7 +93,7 @@ const corner = (e: El, w: number, h: number) => {
   const x = e.width / 2 - EDGE - w / 2, y = e.height / 2 - EDGE + 4 - h / 2, cos = Math.cos(e.angle), sin = Math.sin(e.angle);
   return [e.x + e.width / 2 + x * cos - y * sin, e.y + e.height / 2 + x * sin + y * cos];
 };
-// These lie over the drawing, so a date is left out when its note's text or something filled on top reaches it
+// These lie over the drawing, so a date is left out when something filled on top reaches it
 const covered = (note: El, above: El[]) => {
   const [x, y] = corner(note, WIDTH, SIZE_OF_DATE);
   return above.some((e) => (e.type === "text" || e.type === "image" || (/rectangle|ellipse|diamond/.test(e.type) && e.backgroundColor !== "transparent"))
