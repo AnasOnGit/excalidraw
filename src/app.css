@@ -572,6 +572,9 @@ canvas.interactive[style*="cursor: nwse-resize;"] { cursor: var(--cursor-nwse-re
 canvas.interactive[style*="cursor: nesw-resize;"] { cursor: var(--cursor-nesw-resize) !important; }
 
 /* Sticky note button, beside the editor's own tools */
+.note-dates { position: absolute; inset: 0; z-index: 1; overflow: clip; pointer-events: none; }
+.note-dates > div { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.note-dates time { position: absolute; font-family: Helvetica, Arial, sans-serif; line-height: 1; white-space: nowrap; }
 .note-tool button { position: relative; display: grid; place-items: center; width: var(--default-button-size, 36px); height: var(--default-button-size, 36px); padding: 0; border: 0; border-radius: var(--border-radius-lg, 8px); background: none; color: var(--icon-fill-color); }
 .note-tool button:hover { background: var(--button-hover-bg); }
 .note-tool button[aria-pressed="true"] { background: var(--color-surface-primary-container); color: var(--color-on-primary-container); }

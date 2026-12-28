@@ -17,7 +17,7 @@ pnpm run update-engine   # move to the newest Excalidraw
 
 ## Components and notes
 
-Select something, right-click and choose **Make component**. Copies of it (duplicate it, or add them from Layers) follow every change to the main one; a copy keeps what you change in it, such as its text, until that same thing changes in the main one. Press `N` for a sticky note.
+Select something, right-click and choose **Make component**. Copies of it (duplicate it, or add them from Layers) follow every change to the main one; a copy keeps what you change in it, such as its text, until that same thing changes in the main one. Press `N` for a sticky note; the day it was made is in its corner.
 
 ## Updating Excalidraw
 

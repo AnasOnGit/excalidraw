@@ -6,6 +6,7 @@ import { duplicated } from "./component";
 import type { Seen } from "./cursor";
 import { Icon } from "./Icon";
 import { canHold, copyTree, fit, goIn, goOut, inOrder, insideOf, leftovers, levelOf, nameOf, pack, putIn, reach, unpack } from "./level";
+import { withDates } from "./Notes";
 
 // Drawings inside blocks. The editor only ever has one drawing, the one you are in; the rest wait here.
 // Built on the engine's public API alone, so it can be updated without touching this.
@@ -75,6 +76,7 @@ export class Levels {
     const same = duplicated(next, prev, [...this.rest.values()], this.pressed);
     const taken = new Set([...this.rest.values(), ...prev].filter((e) => !e.isDeleted).map(insideOf));
     for (const e of next) {
+      if (!old.has(e.id) && e.customData?.created) e.customData = { ...e.customData, created: Date.now() }; // a note of its own
       const inside = !old.has(e.id) && !same.has(e.id) && insideOf(e); // copies of a component share their details
       if (!inside) continue;
       if (taken.has(inside)) {
@@ -121,7 +123,7 @@ export class Levels {
   /** One picture with everything in it */
   picture = async (name?: string) => {
     const { viewBackgroundColor, theme } = this.api!.getAppState();
-    download(await exportToBlob({ elements: flat(this.all()) as any, files: this.api!.getFiles(), exportPadding: 40, mimeType: "image/png", getDimensions: (width: number, height: number) => { const scale = Math.min(2, 8000 / Math.max(width, height)); return { width: width * scale, height: height * scale, scale }; },
+    download(await exportToBlob({ elements: withDates(flat(this.all())) as any, files: this.api!.getFiles(), exportPadding: 40, mimeType: "image/png", getDimensions: (width: number, height: number) => { const scale = Math.min(2, 8000 / Math.max(width, height)); return { width: width * scale, height: height * scale, scale }; },
       appState: { exportBackground: true, viewBackgroundColor, exportWithDarkMode: theme === "dark" } }), `${name || this.api!.getName()}.png`);
   };
   save = (name?: string) => {
@@ -430,7 +432,7 @@ export function Contents({ elements, files, dark, scale }: { elements: El[]; fil
   const box = useRef(boundsOf(elements)).current;
   useEffect(() => {
     let gone = false;
-    exportToSvg({ elements, files, exportPadding: 0, appState: { exportBackground: false, exportWithDarkMode: dark, frameRendering: { enabled: true, clip: true, outline: true, name: false } } }).then((svg: SVGSVGElement) => {
+    exportToSvg({ elements: withDates(elements), files, exportPadding: 0, appState: { exportBackground: false, exportWithDarkMode: dark, frameRendering: { enabled: true, clip: true, outline: true, name: false } } }).then((svg: SVGSVGElement) => {
       if (!gone) setSrc("data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML));
     }, () => {});
     return () => { gone = true; };
