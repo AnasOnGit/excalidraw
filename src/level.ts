@@ -30,11 +30,16 @@ export function reach(all: Iterable<El>, from = ""): El[] {
 }
 
 // The same drawing under new ids, so a copied block doesn't share its details with the original
-export function copyTree(elements: El[], from: string): { level: string; elements: El[] } {
+// `same`: put back where it came from, so what is a component, or a copy of one, stays that. Otherwise components in it are new ones too.
+export function copyTree(elements: El[], from: string, same = false): { level: string; elements: El[] } {
   const ids = new Map([from, ...elements.flatMap((e) => [e.id, insideOf(e), ...(e.groupIds ?? [])])].filter(Boolean).map((id) => [id, crypto.randomUUID() as string]));
   // Bindings, labels and frames point to each other by id. An id is always a whole string.
   const copy = JSON.parse(JSON.stringify(elements), (key, value) => (typeof value === "string" && key !== "text" && key !== "originalText" && ids.get(value)) || value);
-  return { level: ids.get(from)!, elements: copy };
+  const links = elements.map((e) => e.customData?.component), renamed = new Map<string, string>();
+  const rename = (id: string) => renamed.get(id) ?? (renamed.set(id, crypto.randomUUID()), renamed.get(id)!);
+  const mains = new Set(links.filter((l) => l && !l.copy).map((l) => l.id));
+  links.forEach((l, i) => { if (l) copy[i].customData.component = same ? l : { ...l, ...(mains.has(l.id) && { id: rename(l.id) }), ...(l.copy && { copy: rename(l.copy) }) }; });
+  return { level: ids.get(from) ?? from, elements: copy };
 }
 
 /** What a block or other element is called in the app: its text, else what it is */

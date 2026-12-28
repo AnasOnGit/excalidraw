@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { ComponentList } from "./components";
 import { Icon, type IconName } from "./Icon";
 import { inOrder, insideOf, levelOf, nameOf } from "./level";
 import type { Levels } from "./levels";
@@ -10,7 +11,7 @@ const ICONS: Record<string, IconName> = { rectangle: "rectangle", ellipse: "elli
 const MOST = 200; // rows per drawing, so a big sketch doesn't fill the page
 
 /** Everything on the board, front to back, with what is inside each block under it */
-export function Layers({ levels, xapi, name, onClose }: { levels: Levels; xapi: ExcalidrawImperativeAPI; name: string; onClose: () => void }) {
+export function Layers({ levels, xapi, name, view = false, onClose }: { levels: Levels; xapi: ExcalidrawImperativeAPI; name: string; view?: boolean; onClose: () => void }) {
   const [, redraw] = useState(0);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,6 +68,7 @@ export function Layers({ levels, xapi, name, onClose }: { levels: Levels; xapi: 
           <button className="icon" title="Close" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
         </header>
         <div ref={body} className="tree">
+          <ComponentList levels={levels} all={all} canEdit={!view} />
           <button className={"root" + (levels.level ? "" : " here")} onClick={() => levels.level ? levels.leaveTo("") : xapi.scrollToContent(undefined, { fitToContent: true, animate: true })}><Icon name="layers" /><span>{name}</span></button>
           {top.length ? rows(top, [""]) : <p className="hint">Nothing drawn yet.</p>}
         </div>

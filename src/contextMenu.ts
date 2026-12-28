@@ -2,6 +2,7 @@ import { useEffect, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { getCommonBounds, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { componentActions } from "./components";
 import { PATHS } from "./Icon";
 import { insideOf } from "./level";
 import type { Levels } from "./levels";
@@ -39,6 +40,11 @@ const ICONS: Record<string, string> = {
   copyElementLink: LINK,
   duplicateSelection: PATHS.copy,
   detailsInside: PATHS.inside,
+  makeComponent: PATHS.component,
+  addToComponent: PATHS.component,
+  goToMain: PATHS.component,
+  makeMain: PATHS.component,
+  unlinkComponent: PATHS.componentCopy,
   toggleElementLock: LOCK + "M7 9V6.500a3 3 0 0 1 6 0V9",
   unlockAllElements: LOCK + "M7 9V6.500a3 3 0 0 1 5.800-1",
   deleteSelectedElements: PATHS.trash,
@@ -72,26 +78,32 @@ export function useShapeMenu(xapi: ExcalidrawImperativeAPI | null, wrapper: RefO
       const ids = group ? elements.filter((s) => s.groupIds.includes(group)).map((s) => s.id) : [shape.id];
       flushSync(() => xapi.updateScene({ appState: { selectedElementIds: Object.fromEntries(ids.map((id) => [id, true as const])), selectedGroupIds: group ? { [group]: true } : {} } }));
     };
-    // The editor has no way to add to this menu, so the item is put in once it is there. Should an update rename the menu,
-    // the button on a selected block still does the same.
+    // The editor has no way to add to this menu, so our items are put in once it is there. Should an update rename the menu,
+    // the button on a selected block and the command palette still do the same.
     const onOpened = (e: MouseEvent) => {
       if (!(e.target instanceof HTMLCanvasElement)) return;
       requestAnimationFrame(() => setTimeout(() => {
-        const menu = el.querySelector(".context-menu"), block = menu && levels.selected();
-        if (!block || (!canEdit && !levels.contents(block).length) || menu.querySelector('[data-testid="detailsInside"]')) return;
-        const item = document.createElement("li"), button = document.createElement("button"), label = document.createElement("div");
-        item.dataset.testid = "detailsInside";
-        button.type = "button";
-        button.className = "context-menu-item";
-        label.className = "context-menu-item__label";
-        label.textContent = insideOf(block) && levels.contents(block).length ? "Open details inside" : "Add details inside";
-        button.appendChild(label);
-        item.appendChild(button);
-        item.onclick = () => levels.open(block);
+        const menu = el.querySelector(".context-menu"), block = levels.selected();
+        if (!menu || menu.querySelector("[data-ours]")) return;
+        const items = canEdit ? componentActions(levels).actions : [];
+        if (block && (canEdit || levels.contents(block).length)) items.unshift({ name: "detailsInside", label: insideOf(block) && levels.contents(block).length ? "Open details inside" : "Add details inside", perform: () => levels.open(block) });
+        if (!items.length) return;
         const line = document.createElement("hr");
         line.className = "context-menu-item-separator";
+        line.dataset.ours = "";
         menu.insertBefore(line, menu.firstChild);
-        menu.insertBefore(item, line);
+        for (const { name, label: text, perform } of items) {
+          const item = document.createElement("li"), button = document.createElement("button"), label = document.createElement("div");
+          item.dataset.testid = name;
+          button.type = "button";
+          button.className = "context-menu-item";
+          label.className = "context-menu-item__label";
+          label.textContent = text;
+          button.appendChild(label);
+          item.appendChild(button);
+          item.onclick = () => { perform(); xapi.updateScene({ appState: { contextMenu: null } }); levels.focus(); };
+          menu.insertBefore(item, line);
+        }
       }));
     };
     el.addEventListener("contextmenu", onMenu, { capture: true });

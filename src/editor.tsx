@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { CommandPalette, MainMenu, languages, useI18n } from "@excalidraw/excalidraw";
+import { componentActions } from "./components";
 import { Icon } from "./Icon";
+import type { Levels } from "./levels";
 
 // The editor's language, remembered in this browser. The rest of the app is in English.
 export function useLanguage() {
@@ -17,7 +19,7 @@ export function useLanguage() {
 const PRESENT_ICON = <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 3.5h15M4 3.5v9h12v-9M10 12.5V15m-3 2.5 3-2.5 3 2.5" /></svg>;
 
 // The editor's default menu plus the command palette and language picker, neither of which it shows by itself
-export function EditorMenu({ lang, onLang, onPresent, onSave, onPicture, onBoards, onCursor, onFont }: { onFont: () => void; onSave: () => void; onPicture: () => void; lang: string; onLang: (code: string) => void; onPresent: () => void; onBoards?: () => void; onCursor?: () => void }) {
+export function EditorMenu({ levels, lang, onLang, onPresent, onSave, onPicture, onBoards, onCursor, onFont }: { levels?: Levels; onFont: () => void; onSave: () => void; onPicture: () => void; lang: string; onLang: (code: string) => void; onPresent: () => void; onBoards?: () => void; onCursor?: () => void }) {
   const { t } = useI18n();
   const Item = MainMenu.DefaultItems;
   return (
@@ -47,6 +49,7 @@ export function EditorMenu({ lang, onLang, onPresent, onSave, onPicture, onBoard
         <Item.ChangeCanvasBackground />
       </MainMenu>
       <CommandPalette customCommandPaletteItems={[{ label: "Present", category: "App", icon: PRESENT_ICON, keywords: ["slides", "presentation", "frames"], perform: onPresent },
+        ...(levels ? [{ label: "Make component", category: "Elements", icon: <Icon name="component" />, keywords: ["reuse", "reusable", "symbol", "copy"], perform: () => { const make = componentActions(levels).actions.find((a) => a.name === "makeComponent"); if (make) make.perform(); else levels.api!.setToast({ message: "Select what should become a component first." }); } }] : []),
         ...(onBoards ? [{ label: "Your boards", category: "App", icon: <Icon name="boards" />, shortcut: "Shift+B", keywords: ["folders", "open", "switch"], perform: onBoards }] : [])]} />
     </>
   );

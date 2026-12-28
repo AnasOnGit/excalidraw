@@ -566,3 +566,27 @@ canvas.interactive[style*="cursor: ew-resize;"] { cursor: var(--cursor-ew-resize
 canvas.interactive[style*="cursor: ns-resize;"] { cursor: var(--cursor-ns-resize) !important; }
 canvas.interactive[style*="cursor: nwse-resize;"] { cursor: var(--cursor-nwse-resize) !important; }
 canvas.interactive[style*="cursor: nesw-resize;"] { cursor: var(--cursor-nesw-resize) !important; }
+
+/* Sticky note button, beside the editor's own tools */
+.note-tool button { position: relative; display: grid; place-items: center; width: var(--default-button-size, 36px); height: var(--default-button-size, 36px); padding: 0; border: 0; border-radius: var(--border-radius-lg, 8px); background: none; color: var(--icon-fill-color); }
+.note-tool button:hover { background: var(--button-hover-bg); }
+.note-tool button[aria-pressed="true"] { background: var(--color-surface-primary-container); color: var(--color-on-primary-container); }
+.note-tool .glyph { width: var(--default-icon-size, 16px); height: var(--default-icon-size, 16px); }
+.excalidraw--mobile .note-tool .ToolIcon__keybinding { display: none; }
+
+/* Components (components.tsx) */
+.component-tag { position: absolute; z-index: 2; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 10px; border-radius: 8px; background: var(--tool); color: var(--ink); font-size: 13px; white-space: nowrap; box-shadow: 0 2px 8px -2px var(--shadow); }
+.component-tag:not(:has(button)) { padding-right: 10px; }
+.component-tag .glyph { width: 15px; height: 15px; }
+.component-tag button { height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--highlight); color: var(--on-highlight); font: inherit; }
+.component-tag button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.component-list { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--edge); }
+.component-list h3 { padding: 6px 8px 2px; font-size: 12px; font-weight: 400; color: var(--ink-soft); }
+.layers .component-list ul { padding-left: 0; }
+.component-list li { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.comments .layers .component-list .pick { min-height: 44px; }
+.component-list .pick > span:last-child { min-width: 0; }
+.component-list small { display: block; font-size: 11px; opacity: .7; }
+.component-list .thumb { flex: none; display: grid; place-items: center; width: 44px; height: 32px; }
+.component-list .thumb img { display: block; }
+.comments .layers .component-list .add { flex: none; width: 30px; padding: 0; }
