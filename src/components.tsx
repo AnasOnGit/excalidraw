@@ -12,7 +12,7 @@ type El = any;
 const { IMMEDIATELY, NEVER } = CaptureUpdateAction;
 const plural = (n: number) => (n === 1 ? "1 copy" : `${n || "no"} copies`);
 
-const measure: Measure = (text, container) => {
+export const measure: Measure = (text, container) => {
   const list = restoreElements([...(container ? [container] : []), text], null, { refreshDimensions: true, repairBindings: true });
   return (list.find((e) => e.id === text.id) as El) ?? text;
 };
