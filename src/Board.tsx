@@ -139,7 +139,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
   }, []);
 
   useWheelZoom(xapi, wrapper);
-  const levels = useLevels(xapi, wrapper);
+  const levels = useLevels(xapi, wrapper, boardId ?? shareToken!);
   useShapeMenu(xapi, wrapper, levels, !view);
   const [present, presentation] = usePresent(xapi);
 
@@ -314,6 +314,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
     let stopped = false;
     let first = true;
     let shown = false; // the copy kept in this browser is on screen
+    const openView = () => { if (!levels.resume(boardId ?? shareToken!)) xapi.scrollToContent(undefined, { fitToContent: true }); };
     const showKept = async () => {
       shown = true;
       const kept: any[] | undefined = await recall(infoUrl + "/scene");
@@ -323,7 +324,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       if (!view) for (const [id, { e }] of draft.current!) if (!(merged.get(id)?.version > e.version)) merged.set(id, e);
       if (!kept && !merged.size) xapi.setToast({ message: "This board hasn't been opened on this device before, so what's on it will show once you're online.", duration: 10_000 });
       xapi.updateScene({ elements: levels.show([...merged.values()]), captureUpdate: CaptureUpdateAction.NEVER });
-      xapi.scrollToContent(undefined, { fitToContent: true });
+      openView();
       setReady(true);
       syncFiles();
     };
@@ -374,7 +375,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
           xapi.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
           if (first) {
             first = false;
-            if (!shown && !opened.current) xapi.scrollToContent(undefined, { fitToContent: true });
+            if (!shown && !opened.current) openView();
             opened.current = true;
             setReady(true);
             if (!view) levels.tidy();
