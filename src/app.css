@@ -517,9 +517,11 @@ dialog .fonts + .check { display: flex; align-items: center; gap: 10px; }
 .levels .inside img { max-width: none; }
 .levels .around { position: absolute; inset: 0; }
 .levels .around img { display: block; max-width: none; }
-.open-inside { position: absolute; width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); color: var(--ink); pointer-events: auto; }
-.open-inside svg { width: 18px; height: 18px; }
-.open-inside:hover { border-color: var(--ink); }
+/* Icons above the top left corner of a block, looking like the editor's own buttons */
+:is(.open-inside, .component-tag .menu-switch) { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 8px; background: var(--tool); color: var(--ink-soft); pointer-events: auto; }
+.open-inside { position: absolute; }
+:is(.open-inside, .component-tag .menu-switch) svg { width: 16px; height: 16px; }
+:is(.open-inside, .component-tag .menu-switch):hover, .component-tag .menu-switch:has(+ .menu:popover-open) { color: var(--ink); background: var(--edge); }
 .levels.ghost { animation: fade-out .25s ease-out forwards; }
 .levels.ghost canvas { position: absolute; inset: 0; }
 @keyframes fade-out { to { opacity: 0; } }
@@ -537,10 +539,10 @@ dialog .fonts + .check { display: flex; align-items: center; gap: 10px; }
 .level-path li > button { color: var(--ink-soft); }
 .level-path span { padding: 0 6px; }
 .editor:has(.level-path) > .banner:not(.error) { display: none; } /* it sits there too */
-:is(.open-inside, .level-path button):focus-visible { outline: 3px solid var(--ink); outline-offset: 1px; }
+:is(.open-inside, .component-tag button, .level-path button):focus-visible { outline: 3px solid var(--ink); outline-offset: 1px; }
 .level-path button:focus-visible { outline-offset: -3px; border-radius: 8px; }
 .editor:has(.excalidraw--mobile) .level-path { bottom: 76px; left: 16px; max-width: calc(100% - 32px); }
-.editor:has(.zen-mode) :is(.level-path, .open-inside) { display: none; }
+.editor:has(.zen-mode) :is(.level-path, .open-inside, .component-tag) { display: none; }
 
 /* Cursors, all in the same style (cursor.tsx). They have to win over the editor's own, so every element takes its parent's unless it's listed here. */
 :root { cursor: var(--cursor-arrow, default) !important; }
@@ -575,11 +577,10 @@ canvas.interactive[style*="cursor: nesw-resize;"] { cursor: var(--cursor-nesw-re
 .excalidraw--mobile .note-tool .ToolIcon__keybinding { display: none; }
 
 /* Components (components.tsx) */
-.component-tag { position: absolute; z-index: 2; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 10px; border-radius: 8px; background: var(--tool); color: var(--ink); font-size: 13px; white-space: nowrap; box-shadow: 0 2px 8px -2px var(--shadow); }
-.component-tag:not(:has(button)) { padding-right: 10px; }
-.component-tag .glyph { width: 15px; height: 15px; }
-.component-tag button { height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--highlight); color: var(--on-highlight); font: inherit; }
-.component-tag button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.component-tag { position: absolute; z-index: 2; }
+.component-tag .menu { min-width: 210px; font: 400 15px/1.5 var(--font); }
+.component-tag .menu p { margin: 0; padding: 4px 10px 6px; font-size: 13px; }
+.component-tag .menu button { display: flex; align-items: center; min-height: 36px; padding: 0 10px; gap: 10px; border: 0; border-radius: 6px; color: inherit; font: inherit; }
 .component-list { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--edge); }
 .component-list h3 { padding: 6px 8px 2px; font-size: 12px; font-weight: 400; color: var(--ink-soft); }
 .layers .component-list ul { padding-left: 0; }

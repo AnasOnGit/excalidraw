@@ -140,7 +140,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
       </Excalidraw>
       {!signedIn && <HomeLink href="#login" label="Sign in to your boards" />}
       {xapi && <DropHint xapi={xapi} levels={levels} view={false} />}
-      {xapi && <Inside levels={levels} xapi={xapi} view={false} name="My drawing" />}
+      {xapi && <Inside levels={levels} xapi={xapi} name="My drawing" />}
       {xapi && <Components levels={levels} xapi={xapi} />}
       {xapi && <Notes xapi={xapi} />}
       {xapi && layersOpen && <Layers levels={levels} xapi={xapi} name="My drawing" onClose={() => setLayersOpen(false)} />}

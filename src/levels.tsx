@@ -338,24 +338,24 @@ export function useLevels(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObje
 
 const roundOf = (e: El) => (e.type === "rectangle" && e.roundness ? Math.min(32, Math.min(e.width, e.height) / 4) : 0); // the corners the engine draws
 
-type Mark = { id: string; size: string; count: number; selected: boolean };
+type Mark = { id: string; size: string; count: number };
 
-/** Over the drawing: what is inside each block as you come closer, a button to open it, and the way back */
-export function Inside({ levels, xapi, view, name }: { levels: Levels; xapi: ExcalidrawImperativeAPI; view: boolean; name: string }) {
+/** Over the drawing: what is inside each block as you come closer, an icon to open it, and the way back */
+export function Inside({ levels, xapi, name }: { levels: Levels; xapi: ExcalidrawImperativeAPI; name: string }) {
   const screen = useViewport(xapi);
   const [marks, setMarks] = useState<Mark[]>([]);
   const [look, setLook] = useState({ theme: "", background: "", files: 0, around: "" });
   useEffect(() => {
     const read = () => {
-      const s = xapi.getAppState(), picked = view ? undefined : levels.selected();
-      const next = (xapi.getSceneElements() as El[]).filter(canHold).map((e) => ({ id: e.id, size: [e.x, e.y, e.width, e.height, e.angle].join(), count: levels.contents(e).reduce((n, c) => n + c.version, 0), selected: e === picked })).filter((m) => m.count || m.selected);
+      const s = xapi.getAppState();
+      const next = (xapi.getSceneElements() as El[]).filter(canHold).map((e) => ({ id: e.id, size: [e.x, e.y, e.width, e.height, e.angle].join(), count: levels.contents(e).reduce((n, c) => n + c.version, 0) })).filter((m) => m.count);
       setMarks((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
       const now = { theme: s.theme, background: s.viewBackgroundColor, files: Object.keys(xapi.getFiles()).length, around: levels.around()?.elements.map((e) => e.id + e.version).join() ?? "" };
       setLook((old) => (JSON.stringify(old) === JSON.stringify(now) ? old : now));
     };
     read();
     return xapi.onChange(read);
-  }, [xapi, view, levels.level, levels.locked]);
+  }, [xapi, levels.level, levels.locked]);
 
   const at = (x: number, y: number) => ({ left: (x + screen.x) * screen.zoom, top: (y + screen.y) * screen.zoom });
   const byId = new Map((xapi.getSceneElements() as El[]).map((e) => [e.id, e]));
@@ -388,24 +388,23 @@ export function Inside({ levels, xapi, view, name }: { levels: Levels; xapi: Exc
           const size = f.full * screen.zoom; // 1 when it fills the screen
           const { left, top } = at(f.cx - f.w / 2, f.cy - f.h / 2), width = f.w * screen.zoom, height = f.h * screen.zoom;
           if (left > screen.width || top > screen.height || left + width < 0 || top + height < 0) return null;
-          const corner = at(block.x + block.width, block.y + block.height);
+          const corner = at(block.x, block.y); // above it, clear of the handles that resize it
           // Coming closer: first the block fades, then what is inside appears, while everything around it fades too. Going in at 0.9 then changes nothing on screen
           const ramp = (from: number, to: number) => Math.min(1, Math.max(0, (size - from) / (to - from)));
           const off = Math.max(Math.abs(left + width / 2 - screen.width / 2) - width / 2, Math.abs(top + height / 2 - screen.height / 2) - height / 2) / screen.width; // how far the middle of the screen is beside it
-          const veil = m.count ? ramp(0.55, 0.88) * Math.min(1, Math.max(0, 1 - off / 0.25)) : 0;
+          const veil = ramp(0.55, 0.88) * Math.min(1, Math.max(0, 1 - off / 0.25));
           const paper = { background: look.background, filter: look.theme === "dark" ? "invert(93%) hue-rotate(180deg)" : undefined };
           return (
             <div key={m.id}>
-              {m.count > 0 && size > 0.15 && <i className="veil" style={{ ...paper, opacity: veil }} />}
-              {m.count > 0 && size > 0.15 && (
+              {size > 0.15 && <i className="veil" style={{ ...paper, opacity: veil }} />}
+              {size > 0.15 && (
                 <div className="inside" style={{ left, top, width, height, zIndex: veil ? 1 : undefined }}>
                   <i style={{ ...paper, opacity: ramp(0.35, 0.65), borderRadius: roundOf(block) * screen.zoom }} />
                   <div style={{ opacity: ramp(0.45, 0.85) }}><Contents key={m.count + look.theme + look.files} elements={contents} files={xapi.getFiles()} dark={look.theme === "dark"} scale={f.scale * screen.zoom} /></div>
                 </div>
               )}
               {size < 0.6 && block.width * screen.zoom > 48 && (
-                <button className="open-inside" style={{ left: corner.left - 14, top: corner.top - 14 }} title={m.count ? "Open the details inside, or zoom in" : "Add details inside"} aria-label={m.count ? "Open the details inside this block" : "Add details inside this block"}
-                  onClick={() => levels.open(block)}><Icon name={m.count ? "inside" : "addInside"} /></button>
+                <button className="open-inside" style={{ left: corner.left, top: corner.top - 38 }} title="Open the details inside, or zoom in" aria-label="Open the details inside this block" onClick={() => levels.open(block)}><Icon name="inside" /></button>
               )}
             </div>
           );

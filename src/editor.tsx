@@ -49,7 +49,8 @@ export function EditorMenu({ levels, lang, onLang, onPresent, onSave, onPicture,
         <Item.ChangeCanvasBackground />
       </MainMenu>
       <CommandPalette customCommandPaletteItems={[{ label: "Present", category: "App", icon: PRESENT_ICON, keywords: ["slides", "presentation", "frames"], perform: onPresent },
-        ...(levels ? [{ label: "Make component", category: "Elements", icon: <Icon name="component" />, keywords: ["reuse", "reusable", "symbol", "copy"], perform: () => { const make = componentActions(levels).actions.find((a) => a.name === "makeComponent"); if (make) make.perform(); else levels.api!.setToast({ message: "Select what should become a component first." }); } }] : []),
+        ...(levels ? [{ label: "Add details inside", category: "Elements", icon: <Icon name="inside" />, keywords: ["open", "nested", "zoom", "block"], perform: () => { const block = levels.selected(); if (block) levels.open(block); else levels.api!.setToast({ message: "Select one shape or image first." }); } },
+        { label: "Make component", category: "Elements", icon: <Icon name="component" />, keywords: ["reuse", "reusable", "symbol", "copy"], perform: () => { const make = componentActions(levels).actions.find((a) => a.name === "makeComponent"); if (make) make.perform(); else levels.api!.setToast({ message: "Select what should become a component first." }); } }] : []),
         ...(onBoards ? [{ label: "Your boards", category: "App", icon: <Icon name="boards" />, shortcut: "Shift+B", keywords: ["folders", "open", "switch"], perform: onBoards }] : [])]} />
     </>
   );
