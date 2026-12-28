@@ -359,6 +359,8 @@ dialog .fonts + .check { display: flex; align-items: center; gap: 10px; }
 .board-bar button[aria-expanded="true"] { border-color: var(--ink); }
 .board-bar .save.unsaved { background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
 .board-bar .save.failed { border-color: var(--stop); color: var(--stop); }
+/* Hidden overflow can still be scrolled: typing in a text that is off screen moved the whole editor, toolbars included */
+.excalidraw.excalidraw-container { overflow: clip; }
 /* Who else is here. The editor has a list too, without you in it */
 .excalidraw .UserList__wrapper { display: none; }
 .people { display: flex; align-items: center; gap: 8px; }
