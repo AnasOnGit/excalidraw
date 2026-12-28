@@ -13,7 +13,7 @@ import { Components } from "./components";
 import { DropHint } from "./Drop";
 import { Inside, useLevels } from "./levels";
 import { Minimap } from "./Minimap";
-import { Notes } from "./Notes";
+import { NoteDates, Notes } from "./Notes";
 import { reach } from "./level";
 import { usePresent } from "./Present";
 import { toggleBoards } from "./Sidebar";
@@ -142,6 +142,7 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
       {xapi && <DropHint xapi={xapi} levels={levels} view={false} />}
       {xapi && <Inside levels={levels} xapi={xapi} name="My drawing" />}
       {xapi && <Components levels={levels} xapi={xapi} />}
+      {xapi && <NoteDates xapi={xapi} />}
       {xapi && <Notes xapi={xapi} />}
       {xapi && layersOpen && <Layers levels={levels} xapi={xapi} name="My drawing" onClose={() => setLayersOpen(false)} />}
       {presentation}

@@ -13,7 +13,7 @@ import { Components } from "./components";
 import { DropHint } from "./Drop";
 import { Inside, useLevels } from "./levels";
 import { Minimap } from "./Minimap";
-import { Notes } from "./Notes";
+import { NoteDates, Notes } from "./Notes";
 import { boardPath, draftName, recall, remember } from "./offline";
 import { EditorMenu, HomeLink, useLanguage } from "./editor";
 import { usePresent } from "./Present";
@@ -511,6 +511,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       {xapi && <DropHint xapi={xapi} levels={levels} view={view} />}
       {xapi && <Inside levels={levels} xapi={xapi} name={info?.name ?? "Board"} />}
       {xapi && ready && !view && <Components levels={levels} xapi={xapi} />}
+      {xapi && <NoteDates xapi={xapi} />}
       {xapi && !view && <Notes xapi={xapi} />}
       {xapi && layersOpen && <Layers levels={levels} xapi={xapi} view={view} name={info?.name ?? "Board"} onClose={() => setLayersOpen(false)} />}
       {xapi && <Comments xapi={xapi} levels={levels} url={infoUrl + "/comments"} revision={commentsRevision} username={username} canComment={canEdit} panel={commentsOpen} onPanel={setCommentsOpen} />}

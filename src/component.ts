@@ -99,8 +99,8 @@ export function follow(all: El[], measure: Measure): El[] {
       if (!had && without.has(part)) continue;
       const container = m.containerId && now.get(names.get(m.containerId)!);
       if (!had && m.containerId && (!container || labelled.has(container.id))) continue; // this copy has a label of its own there
-      const { level } = first.customData;
-      const c = had ?? { ...m, id: idOf.get(part), version: byId.get(idOf.get(part)!)?.version ?? 0, groupIds, frameId: first.frameId ?? null, boundElements: [], containerId: null, locked: false, customData: { ...(level && { level }) },
+      const { level } = first.customData, { created } = m.customData;
+      const c = had ?? { ...m, id: idOf.get(part), version: byId.get(idOf.get(part)!)?.version ?? 0, groupIds, frameId: first.frameId ?? null, boundElements: [], containerId: null, locked: false, customData: { ...(level && { level }), ...(created && { created }) },
         ...("startBinding" in m && { startBinding: null, endBinding: null }), index: null };
       const seen = (had && linkOf(had)!.seen) || {}, next = look(m, from, names);
       const news = new Set([...Object.keys(seen), ...Object.keys(next)].filter((k) => seen[k] !== next[k]));
@@ -174,7 +174,7 @@ export function copyOf(main: El[]): El[] {
   const inner = (b: El) => (b && names.has(b.elementId) ? b : null);
   return copyTree(main.map((e) => ({ ...e, frameId: names.has(e.frameId) ? e.frameId : null, groupIds: group ? e.groupIds.slice(0, e.groupIds.indexOf(group) + 1) : [], boundElements: (e.boundElements ?? []).filter((b: El) => names.has(b.id)),
     ...("startBinding" in e && { startBinding: inner(e.startBinding), endBinding: inner(e.endBinding) }) })), "").elements.map((e, i) => ({
-    ...e, index: null, version: 1, locked: false, customData: { ...(insideOf(main[i]) && { inside: insideOf(main[i]) }), component: { ...linkOf(main[i]), copy, seen: look(main[i], anchor, names) } },
+    ...e, index: null, version: 1, locked: false, customData: { ...(insideOf(main[i]) && { inside: insideOf(main[i]) }), ...(main[i].customData.created && { created: Date.now() }), component: { ...linkOf(main[i]), copy, seen: look(main[i], anchor, names) } },
   }));
 }
 

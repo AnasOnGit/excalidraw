@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { exportToSvg } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { withDates } from "./Notes";
 
 // Each frame is a slide, in reading order: rows from the top, left to right within a row.
 // A frame belongs to the current row if its middle is above the bottom of the row's first frame.
@@ -60,7 +61,7 @@ function Present({ xapi, onClose }: { xapi: ExcalidrawImperativeAPI; onClose: ()
       asked.current.add(i);
       const { viewBackgroundColor, theme } = scene.app;
       exportToSvg({
-        elements: scene.elements, files: scene.files, exportingFrame: frame as any, exportPadding: 0,
+        elements: withDates(scene.elements) as any, files: scene.files, exportingFrame: frame as any, exportPadding: 0,
         appState: { exportBackground: true, viewBackgroundColor, exportWithDarkMode: theme === "dark" },
       }).then((svg: SVGSVGElement) => setImages((all) => ({ ...all, [i]: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML) })),
         () => asked.current.delete(i));
