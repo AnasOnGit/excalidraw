@@ -41,7 +41,12 @@ export function LocalBoard({ signedIn }: { signedIn: boolean }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stored = useRef(new Set<string>()); // image ids already in this browser
   useWheelZoom(xapi, wrapper);
-  const levels = useLevels(xapi, wrapper);
+  const levels = useLevels(xapi, wrapper, "local");
+  useEffect(() => { // the first change is the drawing being loaded
+    if (!xapi) return;
+    const stop = xapi.onChange(() => { stop(); queueMicrotask(() => levels.resume("local")); });
+    return stop;
+  }, [xapi]);
   useShapeMenu(xapi, wrapper, levels, true);
   const [present, presentation] = usePresent(xapi);
   const [layersOpen, setLayersOpen] = useState(false);

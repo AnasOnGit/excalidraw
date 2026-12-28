@@ -170,6 +170,20 @@ export class Levels {
   };
   /** So shortcuts keep working after a click on one of our buttons */
   focus = () => this.wrapper?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
+  private resumed = false; // before that there is no view worth keeping
+  /** Back to where this tab was on this board before a refresh. False: it wasn't here yet. */
+  resume = (key: string) => {
+    this.resumed = true;
+    try {
+      const { level, ...view } = JSON.parse(sessionStorage["view:" + key]);
+      if (level && !this.has(level)) return false; // its block is gone
+      this.go(level, view);
+      return true;
+    } catch { return false; }
+  };
+  keepView = (key: string) => {
+    if (this.resumed) try { sessionStorage["view:" + key] = JSON.stringify({ level: this.level, ...this.view() }); } catch { /* storage full or blocked */ }
+  };
   enter = (block: El, from?: View) => {
     const contents = this.contents(block), f = this.fit(block, contents);
     this.via.set(insideOf(block)!, block.id);
@@ -269,7 +283,7 @@ export const boardFile = (all: El[], appState: any, files: BinaryFiles) => {
   return JSON.stringify({ ...file, files: Object.fromEntries(Object.entries(files).filter(([id]) => used.has(id))) }, null, 2);
 };
 
-export function useLevels(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObject<HTMLDivElement | null>) {
+export function useLevels(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObject<HTMLDivElement | null>, key: string) {
   const [levels] = useState(() => new Levels());
   const [, redraw] = useState(0);
   levels.api = xapi;
@@ -312,6 +326,12 @@ export function useLevels(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObje
       xapi.onChange(() => levels.unpack()),
     ];
     return () => { removeEventListener("wheel", zoom, { capture: true }); stop.forEach((f) => f()); for (const [type, fn] of on) removeEventListener(type, fn, { capture: true }); };
+  }, [xapi]);
+  useEffect(() => {
+    if (!xapi) return;
+    const keep = () => levels.keepView(key);
+    addEventListener("pagehide", keep);
+    return () => { removeEventListener("pagehide", keep); keep(); };
   }, [xapi]);
   return levels;
 }
