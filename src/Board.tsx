@@ -509,7 +509,7 @@ export function Board({ boardId, username, onName, shareToken, view: viewLink = 
       {styling === "cursor" && <CursorDialog name={username} onName={username ? onName : undefined} onClose={() => setStyling("")} />}
       {xapi && <OtherCursors xapi={xapi} level={levels.level} />}
       {xapi && <DropHint xapi={xapi} levels={levels} view={view} />}
-      {xapi && <Inside levels={levels} xapi={xapi} view={view} name={info?.name ?? "Board"} />}
+      {xapi && <Inside levels={levels} xapi={xapi} name={info?.name ?? "Board"} />}
       {xapi && ready && !view && <Components levels={levels} xapi={xapi} />}
       {xapi && !view && <Notes xapi={xapi} />}
       {xapi && layersOpen && <Layers levels={levels} xapi={xapi} view={view} name={info?.name ?? "Board"} onClose={() => setLayersOpen(false)} />}

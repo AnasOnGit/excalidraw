@@ -79,14 +79,14 @@ export function useShapeMenu(xapi: ExcalidrawImperativeAPI | null, wrapper: RefO
       flushSync(() => xapi.updateScene({ appState: { selectedElementIds: Object.fromEntries(ids.map((id) => [id, true as const])), selectedGroupIds: group ? { [group]: true } : {} } }));
     };
     // The editor has no way to add to this menu, so our items are put in once it is there. Should an update rename the menu,
-    // the button on a selected block and the command palette still do the same.
+    // the command palette still does the same.
     const onOpened = (e: MouseEvent) => {
       if (!(e.target instanceof HTMLCanvasElement)) return;
       requestAnimationFrame(() => setTimeout(() => {
         const menu = el.querySelector(".context-menu"), block = levels.selected();
         if (!menu || menu.querySelector("[data-ours]")) return;
         const items = canEdit ? componentActions(levels).actions : [];
-        if (block && (canEdit || levels.contents(block).length)) items.unshift({ name: "detailsInside", label: insideOf(block) && levels.contents(block).length ? "Open details inside" : "Add details inside", perform: () => levels.open(block) });
+        if (block && (canEdit || levels.contents(block).length)) items.unshift({ name: "detailsInside", icon: "inside", label: insideOf(block) && levels.contents(block).length ? "Open details inside" : "Add details inside", perform: () => levels.open(block) });
         if (!items.length) return;
         const line = document.createElement("hr");
         line.className = "context-menu-item-separator";
