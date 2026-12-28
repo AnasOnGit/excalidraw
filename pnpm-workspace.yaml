@@ -6,6 +6,6 @@ allowBuilds:
   sharp: true
   workerd: true
 
-# Exports the editor's own CommandPalette, which 0.18.1 leaves out. Drop it once a release has it.
+# Exports the editor's own CommandPalette, which 0.18.1 leaves out, and gives sticky notes room for their date. Made by scripts/update-engine.mjs.
 patchedDependencies:
   '@excalidraw/excalidraw@0.18.1': patches/@excalidraw__excalidraw@0.18.1.patch

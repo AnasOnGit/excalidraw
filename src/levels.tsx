@@ -338,7 +338,7 @@ export function useLevels(xapi: ExcalidrawImperativeAPI | null, wrapper: RefObje
   return levels;
 }
 
-const roundOf = (e: El) => (e.type === "rectangle" && e.roundness ? Math.min(32, Math.min(e.width, e.height) / 4) : 0); // the corners the engine draws
+const roundOf = (e: El) => (e.type === "rectangle" && e.roundness ? Math.min(e.roundness.value ?? 32, Math.min(e.width, e.height) / 4) : 0); // the corners the engine draws
 
 type Mark = { id: string; size: string; count: number };
 
